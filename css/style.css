@@ -270,11 +270,43 @@
       cursor: grab; position: relative;
     }
 
+    .dashboard-container > .card:not(#card-sessions-chronology):not(.card-full-width) {
+      height: 520px;
+      min-height: 520px;
+      display: flex;
+      flex-direction: column;
+      overflow-y: hidden;
+    }
+
+    #scheduleContainer,
+    #actualContainer,
+    #calendarContainer {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    #calendarContainer {
+      align-content: start;
+    }
+
+    #chart_div_daily,
+    #chart_div_weekly,
+    #dailyProgressChart,
+    #weeklySessionsChart {
+      margin-top: auto;
+      margin-bottom: auto;
+    }
+
     @media (max-width: 650px) {
       .card {
         min-height: auto;
         padding: 16px 14px;
         cursor: default;
+      }
+      .dashboard-container > .card:not(#card-sessions-chronology):not(.card-full-width) {
+        height: 520px;
+        min-height: 520px;
       }
       .card:active {
         cursor: default;
@@ -304,7 +336,7 @@
     #chart_div_daily svg g[clip-path] rect,
     #chart_div_weekly svg g[clip-path] rect,
     #chart_div_monthly svg g[clip-path] rect { 
-      transition: all 0.4s ease; filter: drop-shadow(0px 8px 12px rgba(0,0,0,0.15)); rx: 15; ry: 15;
+      transition: all 0.4s ease; filter: drop-shadow(0px 8px 12px rgba(0,0,0,0.15));
     }
 
     #chart_div_daily svg text[font-weight="bold"],
@@ -428,8 +460,111 @@
     .timeline-block { position: absolute; left: 2px; right: 2px; border-radius: 4px; font-size: 7px; font-weight: 600; color: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: flex; align-items: center; justify-content: center; z-index: 10; overflow: hidden; background: var(--success); }
     .timeline-block.calendar { background: var(--primary); }
 
-    .master-watch-container { display: flex; justify-content: center; align-items: center; width: 100%; max-width: 100%; }
-    #masterWatch { max-width: 100%; height: auto; }
+    .master-watch-container {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      width: 100%;
+      max-width: 100%;
+      padding: 12px 6px 18px;
+      border-radius: 16px;
+      background:
+        radial-gradient(circle at 72% 22%, rgba(255, 255, 255, 0.55) 0%, transparent 62%),
+        linear-gradient(225deg, var(--card-bg) 0%, var(--bg) 100%);
+      box-shadow: inset 0 2px 10px rgba(15, 23, 42, 0.05);
+      box-sizing: border-box;
+      overflow: hidden;
+    }
+    .chronometer-float-shadow {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      width: 180px;
+      height: 22px;
+      transform: translateX(-56%);
+      background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.22) 0%, rgba(15, 23, 42, 0.08) 48%, transparent 75%);
+      border-radius: 50%;
+      pointer-events: none;
+      animation: chronometerShadowFloat 4.6s ease-in-out infinite;
+    }
+    #masterWatch {
+      position: relative;
+      z-index: 1;
+      max-width: 100%;
+      height: auto;
+      overflow: visible;
+      animation: chronometerLevitate 4.6s ease-in-out infinite;
+      will-change: transform;
+    }
+    @keyframes chronometerLevitate {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes chronometerShadowFloat {
+      0%, 100% { transform: translateX(-56%) scale(1); opacity: 0.95; }
+      50% { transform: translateX(-56%) scale(0.91); opacity: 0.62; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #masterWatch,
+      .chronometer-float-shadow,
+      .session-float-panel {
+        animation: none;
+      }
+    }
+
+    .card.card-match-size {
+      display: flex;
+      flex-direction: column;
+      align-self: stretch;
+    }
+    .card.card-match-size .session-controls-stage,
+    .card.card-match-size .master-watch-container {
+      flex: 1;
+    }
+
+    .session-controls-stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 0;
+      padding: 14px 14px 16px;
+      border-radius: 16px;
+      background:
+        radial-gradient(circle at 75% 18%, rgba(255, 255, 255, 0.55) 0%, transparent 62%),
+        linear-gradient(225deg, var(--card-bg) 0%, var(--bg) 100%);
+      box-shadow: inset 0 2px 10px rgba(15, 23, 42, 0.05);
+      box-sizing: border-box;
+    }
+    .session-float-panel {
+      position: relative;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      box-shadow:
+        -3px 5px 8px rgba(15, 23, 42, 0.14),
+        -10px 14px 20px rgba(15, 23, 42, 0.14),
+        -16px 22px 28px rgba(15, 23, 42, 0.08),
+        inset 1px -1px 0 rgba(255, 255, 255, 0.45);
+      animation: chronometerLevitate 4.6s ease-in-out infinite;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+      will-change: transform;
+    }
+    .session-float-open {
+      border-color: rgba(255, 255, 255, 0.16);
+      animation-delay: 0s;
+    }
+    .session-float-goal {
+      animation-delay: 0.6s;
+    }
+    .session-float-clock {
+      animation-delay: 1.2s;
+    }
+    .session-float-btn {
+      box-shadow:
+        -2px 3px 6px rgba(15, 23, 42, 0.16),
+        inset 1px -1px 0 rgba(255, 255, 255, 0.35);
+    }
 
     .schedule-info { 
       background: var(--input-bg); border-left: 4px solid var(--primary); 
@@ -468,9 +603,21 @@
     @media (max-width: 1100px) { .top-row { grid-column: 1 / -1; grid-template-columns: repeat(2, 1fr); } }
     @media (max-width: 650px) { .top-row { grid-column: 1 / -1; grid-template-columns: 1fr; } }
 
-    .watch-label-master { font-size: 11px; font-weight: 700; fill: var(--text-secondary); fill-opacity: 0.4; text-transform: uppercase; }
+    .watch-label-master { font-size: 11px; font-weight: 700; fill: var(--text-secondary); fill-opacity: 0.45; text-transform: uppercase; }
+    .chronometer-base-disc { fill: var(--card-bg); }
+    .chronometer-outer-bezel { fill: var(--card-bg); }
+    .chronometer-inner-bezel-edge { stroke: rgba(15, 23, 42, 0.10); stroke-width: 1.5; }
+    .chronometer-dial-dots {
+      fill: none;
+      stroke: var(--card-bg);
+      stroke-opacity: 0.85;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-dasharray: 0 11.86;
+    }
+    .chronometer-hub-rim { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.2; }
     .bg-donut-goal { fill: var(--bg); }
-    .bg-donut-temporal { fill: var(--input-bg); }
+    .bg-donut-temporal { fill: var(--bg); fill-opacity: 0.65; }
     .center-hub-bg { fill: var(--card-bg); }
 
     input[type="number"]#goalInput {

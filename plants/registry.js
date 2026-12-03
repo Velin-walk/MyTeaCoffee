@@ -25,7 +25,8 @@
     'lauka',
     'totola',
     'panch-aunle',
-    'yarsagumba'
+    'yarsagumba',
+    'curcuma-aromatica'
   ];
 
   // Build canonical NEPAL_PLANTS array
@@ -150,10 +151,18 @@
     'कमल': 'lotus',
     'marigold': 'marigold',
     'tagetes erecta': 'marigold',
-    'सयपत्री': 'marigold'
+    'सयपत्री': 'marigold',
+    'curcuma-aromatica': 'curcuma-aromatica',
+    'curcuma aromatica': 'curcuma-aromatica',
+    'curcuma aromatica salisb.': 'curcuma-aromatica',
+    'wild turmeric': 'curcuma-aromatica',
+    'kasturi manjal': 'curcuma-aromatica',
+    'कस्तुरी बेसार': 'curcuma-aromatica',
+    'कस्तुरी मञ्जल': 'curcuma-aromatica'
   };
 
   const ID_TO_SLUG = {
+    45: 'curcuma-aromatica',
     44: 'yarsagumba',
     43: 'panch-aunle',
     42: 'totola',

@@ -270,7 +270,7 @@
         openDisplay.style.color = 'white';
       }
       const cardOpen = document.getElementById('card-open');
-      if (cardOpen) cardOpen.style.background = "var(--card-bg)";
+      if (cardOpen) cardOpen.style.background = "var(--text)";
       if (typeof toggleButtons === 'function') toggleButtons('O', false);
 
       // Reset Nepal Forest UI

@@ -19,6 +19,10 @@ const APP_SHELL_URLS = [
   '/js/storage.js',
   '/js/log-queue.js',
   '/js/charts.js',
+  '/js/session-chronometer.js',
+  '/js/schedule-consistency.js',
+  '/js/active-daily-weekly-charts.js',
+  '/js/monthly-progress-mountain-charts.js',
   '/js/timer.js',
   '/js/forest-diorama.js',
   '/js/forest-tab.js',
@@ -47,6 +51,7 @@ const APP_SHELL_URLS = [
   '/plants/totola.js',
   '/plants/panch-aunle.js',
   '/plants/yarsagumba.js',
+  '/plants/curcuma-aromatica.js',
   '/plants/registry.js'
 ];
 
