@@ -319,7 +319,7 @@
 
     .timer-card-horizontal { grid-column: auto; max-width: 100%; width: 100%; }
 
-    #chart_div_daily, #chart_div_weekly, #chart_div_monthly,
+    #chart_div_daily, #chart_div_weekly,
     #hourly_dist_chart, #mountain_chart, #scatter_chart,
     #dailyProgressChart, #weeklySessionsChart { height: 300px; }
 
@@ -327,22 +327,168 @@
 
     #chart_div_daily { height: 200px; }
     #chart_div_weekly { height: 250px; }
-    #chart_div_monthly { height: 400px; }
 
     #hourly_dist_chart, #mountain_chart, #scatter_chart, #dailyProgressChart {
       width: 100%; overflow: hidden; box-sizing: border-box;
     }
 
     #chart_div_daily svg g[clip-path] rect,
-    #chart_div_weekly svg g[clip-path] rect,
-    #chart_div_monthly svg g[clip-path] rect { 
+    #chart_div_weekly svg g[clip-path] rect { 
       transition: all 0.4s ease; filter: drop-shadow(0px 8px 12px rgba(0,0,0,0.15));
     }
 
     #chart_div_daily svg text[font-weight="bold"],
-    #chart_div_weekly svg text[font-weight="bold"],
-    #chart_div_monthly svg text[font-weight="bold"] {
+    #chart_div_weekly svg text[font-weight="bold"] {
       fill: var(--primary) !important; font-size: 9px !important;
+    }
+
+    .monthly-card-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .monthly-hero-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 2px;
+    }
+    .monthly-hero-main {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .monthly-hero-value {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+    .monthly-hero-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .monthly-hero-legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .monthly-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .monthly-legend-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .monthly-legend-swatch.swatch-primary { background: var(--primary); }
+    .monthly-legend-swatch.swatch-success { background: var(--success); }
+
+    .monthly-chart-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      height: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .monthly-svg-chart {
+      width: 100%;
+      height: 100%;
+      display: block;
+      overflow: visible;
+    }
+    .monthly-curve-area {
+      animation: monthlyFadeIn 0.55s ease-out both;
+    }
+    .monthly-curve-line {
+      animation: monthlyFadeIn 0.45s ease-out both;
+    }
+    @keyframes monthlyFadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .monthly-curve-area,
+      .monthly-curve-line {
+        animation: none;
+      }
+    }
+    .monthly-dot-hit {
+      cursor: pointer;
+    }
+    .monthly-dot {
+      transition: r 0.16s ease, opacity 0.16s ease;
+      pointer-events: none;
+    }
+    .monthly-hover-guide {
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+    }
+    .monthly-chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      z-index: 20;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--text);
+      color: var(--card-bg);
+      font-size: 11px;
+      line-height: 1.35;
+      white-space: nowrap;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+      transform: translate(-50%, -100%);
+      opacity: 0;
+      transition: opacity 0.12s ease;
+      font-variant-numeric: tabular-nums;
+    }
+    .monthly-chart-tooltip.visible {
+      opacity: 1;
+    }
+
+    .monthly-stats-footer {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      width: 100%;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-color);
+      flex-shrink: 0;
+    }
+    .monthly-stat-cell {
+      text-align: center;
+    }
+    .monthly-stat-val {
+      display: block;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+    }
+    .monthly-stat-lbl {
+      display: block;
+      font-size: 8px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-top: 2px;
     }
    
     h3 {
