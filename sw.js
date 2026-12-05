@@ -52,6 +52,7 @@ const APP_SHELL_URLS = [
   '/plants/panch-aunle.js',
   '/plants/yarsagumba.js',
   '/plants/curcuma-aromatica.js',
+  '/plants/monstera.js',
   '/plants/registry.js'
 ];
 

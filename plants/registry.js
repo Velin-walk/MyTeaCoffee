@@ -26,7 +26,8 @@
     'totola',
     'panch-aunle',
     'yarsagumba',
-    'curcuma-aromatica'
+    'curcuma-aromatica',
+    'monstera'
   ];
 
   // Build canonical NEPAL_PLANTS array
@@ -158,10 +159,16 @@
     'wild turmeric': 'curcuma-aromatica',
     'kasturi manjal': 'curcuma-aromatica',
     'कस्तुरी बेसार': 'curcuma-aromatica',
-    'कस्तुरी मञ्जल': 'curcuma-aromatica'
+    'कस्तुरी मञ्जल': 'curcuma-aromatica',
+    'monstera': 'monstera',
+    'monsterra': 'monstera',
+    'monstera deliciosa': 'monstera',
+    'swiss cheese plant': 'monstera',
+    'मोन्स्टेरा': 'monstera'
   };
 
   const ID_TO_SLUG = {
+    46: 'monstera',
     45: 'curcuma-aromatica',
     44: 'yarsagumba',
     43: 'panch-aunle',
