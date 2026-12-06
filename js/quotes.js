@@ -11,6 +11,7 @@
   var STORAGE_SEED_V2_KEY = 'studyFlow_quotes_seed_v2';
   var STORAGE_SEED_V3_KEY = 'studyFlow_quotes_seed_v3';
   var STORAGE_SEED_V4_KEY = 'studyFlow_quotes_seed_v4';
+  var STORAGE_SEED_V5_KEY = 'studyFlow_quotes_seed_v5';
   var ROTATION_MS = 60 * 1000; // 1 minute per quote
 
   var DEFAULT_QUOTES = [
@@ -28,7 +29,15 @@
     { id: 'q-init-12', text: 'Stress does not come from overworking, it comes from not working to become what you could have become.', author: 'Jeff Bezos' },
     { id: 'q-init-13', text: 'it is not because things are hard that we do nothing. It is because we do nothing that things are hard', author: '' },
     { id: 'q-init-14', text: 'comfort kills', author: '' },
-    { id: 'q-init-15', text: 'The brain doesn\u2019t adapt to difficulty, it adapts to novelty. We\u2019ve tracked thousands of people doing progressively harder cognitive tasks and the improvement plateau hits around week 3. The ones who kept improving past that point were the ones who switched to a different type of challenge, not a harder version of the same one. Variety of difficulty beats intensity of difficulty every time.', author: '' }
+    { id: 'q-init-15', text: 'The brain doesn\u2019t adapt to difficulty, it adapts to novelty. We\u2019ve tracked thousands of people doing progressively harder cognitive tasks and the improvement plateau hits around week 3. The ones who kept improving past that point were the ones who switched to a different type of challenge, not a harder version of the same one. Variety of difficulty beats intensity of difficulty every time.', author: '' },
+    { id: 'q-init-16', text: 'Discipline hurts now. No discipline hurts later.', author: '' },
+    { id: 'q-init-17', text: 'Freedom comes from Discipline.', author: '' },
+    { id: 'q-init-18', text: 'Only way to achieve Discipline is by killing DESIRE.', author: '' },
+    { id: 'q-init-19', text: 'Freedom is not acquired by satisfying your desires but by destroying your DESIRE.', author: 'Epictetus' },
+    { id: 'q-init-20', text: 'If you have option, choose the one that is going to set you free.', author: '' },
+    { id: 'q-init-21', text: 'If it does not hurt physically, you can continue.', author: '' },
+    { id: 'q-init-22', text: 'Pursue goals without suffering for it, once you realize purpose.', author: '' },
+    { id: 'q-init-23', text: 'The right thing to do and hard thing to do are usually the same thing.', author: '' }
   ];
 
   var isLoaderOpen = false;
@@ -52,6 +61,7 @@
         localStorage.setItem(STORAGE_SEED_V2_KEY, '1');
         localStorage.setItem(STORAGE_SEED_V3_KEY, '1');
         localStorage.setItem(STORAGE_SEED_V4_KEY, '1');
+        localStorage.setItem(STORAGE_SEED_V5_KEY, '1');
         localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(DEFAULT_QUOTES));
         return DEFAULT_QUOTES.slice();
       }
@@ -88,7 +98,7 @@
       }
       if (!localStorage.getItem(STORAGE_SEED_V4_KEY)) {
         var addedV4 = false;
-        DEFAULT_QUOTES.slice(12).forEach(function (dq) {
+        DEFAULT_QUOTES.slice(12, 15).forEach(function (dq) {
           var exists = list.some(function (q) { return q.id === dq.id || q.text.trim() === dq.text.trim(); });
           if (!exists) {
             list.push(dq);
@@ -97,6 +107,20 @@
         });
         localStorage.setItem(STORAGE_SEED_V4_KEY, '1');
         if (addedV4) {
+          localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(list));
+        }
+      }
+      if (!localStorage.getItem(STORAGE_SEED_V5_KEY)) {
+        var addedV5 = false;
+        DEFAULT_QUOTES.slice(15).forEach(function (dq) {
+          var exists = list.some(function (q) { return q.id === dq.id || q.text.trim() === dq.text.trim(); });
+          if (!exists) {
+            list.push(dq);
+            addedV5 = true;
+          }
+        });
+        localStorage.setItem(STORAGE_SEED_V5_KEY, '1');
+        if (addedV5) {
           localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(list));
         }
       }
