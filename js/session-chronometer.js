@@ -10,6 +10,7 @@
         body: JSON.stringify({ action: "setGoal", goal: newGoal })
       }).then(res => {
         if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (typeof invalidateBackendFetchCache === 'function') invalidateBackendFetchCache();
         load24HourWatchWithCache();
         loadMasterChronometer();
         generateSchedule();
@@ -213,24 +214,36 @@
     }
 
 // Real-time clock update
-function updateRealTimeClock() {
+var _lastClockDayKey = '';
+var _cachedClockDateStr = '';
+
+function updateRealTimeClock(force) {
+  if (!force && typeof document !== 'undefined' && document.hidden) return;
   const now = new Date();
   const hours = String(now.getHours()).padStart(2, '0');
   const minutes = String(now.getMinutes()).padStart(2, '0');
   const seconds = String(now.getSeconds()).padStart(2, '0');
-  const dateStr = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+  const dayKey = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate();
+  if (dayKey !== _lastClockDayKey) {
+    _lastClockDayKey = dayKey;
+    _cachedClockDateStr = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+  }
+  const dateStr = _cachedClockDateStr;
   const timeStr = `${hours}:${minutes}:${seconds}`;
 
   const watchEl = document.getElementById('realTimeWatch');
   const dateEl = document.getElementById('realTimeDate');
-  if (watchEl) watchEl.innerText = timeStr;
-  if (dateEl) dateEl.innerText = dateStr;
+  if (watchEl && watchEl.textContent !== timeStr) watchEl.textContent = timeStr;
+  if (dateEl && dateEl.textContent !== dateStr) dateEl.textContent = dateStr;
 
   const forestWatchEl = document.getElementById('forestRealTimeWatch');
   const forestDateEl = document.getElementById('forestRealTimeDate');
-  if (forestWatchEl) forestWatchEl.innerText = timeStr;
-  if (forestDateEl) forestDateEl.innerText = dateStr;
+  if (forestWatchEl && forestWatchEl.textContent !== timeStr) forestWatchEl.textContent = timeStr;
+  if (forestDateEl && forestDateEl.textContent !== dateStr) forestDateEl.textContent = dateStr;
 }
 
 setInterval(updateRealTimeClock, 1000);
-updateRealTimeClock();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) updateRealTimeClock(true);
+});
+updateRealTimeClock(true);

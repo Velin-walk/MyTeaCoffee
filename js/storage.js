@@ -57,6 +57,8 @@ function setBackendErrorState(isError, message) {
 window.setBackendErrorState = setBackendErrorState;
 
 const _inFlightBackendRequests = new Map();
+const _backendResponseCache = new Map();
+const BACKEND_CACHE_TTL_MS = 10000;
 
 function _cloneBackendPayload(data) {
   if (data === null || typeof data !== 'object') return data;
@@ -71,14 +73,30 @@ function _cloneBackendPayload(data) {
 }
 
 function _normalizeBackendDedupKey(baseUrl, queryString) {
-  const cleanQuery = String(queryString || '')
+  const parts = String(queryString || '')
     .replace(/^\?/, '')
     .split('&')
-    .filter(part => part && !/^_t=/.test(part))
+    .filter(part => part && !/^_t=/.test(part));
+  const hasGetWatchData = parts.indexOf('action=getWatchData') !== -1;
+  const cleanQuery = (hasGetWatchData ? parts.filter(part => part !== 'daysAgo=0') : parts)
     .sort()
     .join('&');
   return `${baseUrl}::${cleanQuery}`;
 }
+
+function invalidateBackendFetchCache(matchSubstr) {
+  if (!matchSubstr) {
+    _backendResponseCache.clear();
+    return;
+  }
+  const needle = String(matchSubstr);
+  for (const key of _backendResponseCache.keys()) {
+    if (key.indexOf(needle) !== -1) {
+      _backendResponseCache.delete(key);
+    }
+  }
+}
+window.invalidateBackendFetchCache = invalidateBackendFetchCache;
 
 function _buildSameOriginProxyUrl(baseUrl, queryString) {
   const cleanQuery = String(queryString || '').replace(/^\?/, '');
@@ -121,6 +139,14 @@ async function fetchBackendJson(queryString) {
     : base + (queryString ? ((base.indexOf('?') === -1 ? '?' : '&') + queryString.replace(/^\?/, '')) : '');
 
   const dedupKey = _normalizeBackendDedupKey(base, queryString);
+  const cachedEntry = _backendResponseCache.get(dedupKey);
+  if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+    return _cloneBackendPayload(cachedEntry.data);
+  }
+  if (cachedEntry) {
+    _backendResponseCache.delete(dedupKey);
+  }
+
   if (_inFlightBackendRequests.has(dedupKey)) {
     const sharedData = await _inFlightBackendRequests.get(dedupKey);
     return _cloneBackendPayload(sharedData);
@@ -156,6 +182,10 @@ async function fetchBackendJson(queryString) {
     } else {
       setBackendErrorState(true, 'Using stale proxy cache — Google Sheets unreachable.');
     }
+    _backendResponseCache.set(dedupKey, {
+      data: data,
+      expiresAt: Date.now() + BACKEND_CACHE_TTL_MS
+    });
     return data;
   })();
 
@@ -206,6 +236,7 @@ window.fetchBackendJson = fetchBackendJson;
       if (!input) return;
       const val = input.value.trim();
       setGasWebAppUrl(val);
+      invalidateBackendFetchCache();
       if (status) {
         status.textContent = 'Saved! Web App URL updated.';
         status.style.color = 'var(--success)';
@@ -218,6 +249,7 @@ window.fetchBackendJson = fetchBackendJson;
 
     function resetCustomGasUrl() {
       setGasWebAppUrl('');
+      invalidateBackendFetchCache();
       const input = document.getElementById('customGasUrlInput');
       if (input) input.value = getGasWebAppUrl();
       const status = document.getElementById('gasUrlSaveStatus');

@@ -234,9 +234,14 @@
       updateQueueStatusBanner(finalQueue);
       scheduleNextRetry(finalQueue);
 
-      if (sentCount > 0 && typeof root.refreshAllDashboardMetrics === 'function') {
-        setTimeout(root.refreshAllDashboardMetrics, 2500);
-        setTimeout(root.refreshAllDashboardMetrics, 5500);
+      if (sentCount > 0) {
+        if (typeof root.invalidateBackendFetchCache === 'function') {
+          root.invalidateBackendFetchCache();
+        }
+        if (typeof root.refreshAllDashboardMetrics === 'function') {
+          setTimeout(root.refreshAllDashboardMetrics, 2500);
+          setTimeout(root.refreshAllDashboardMetrics, 5500);
+        }
       }
   }
 

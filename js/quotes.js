@@ -42,6 +42,9 @@
 
   var isLoaderOpen = false;
   var tickerId = null;
+  var cachedQuotes = null;
+  var cachedState = null;
+  var lastCountdownText = '';
 
   function escapeHtml(str) {
     return String(str == null ? '' : str)
@@ -53,6 +56,7 @@
   }
 
   function loadQuotes() {
+    if (cachedQuotes !== null) return cachedQuotes;
     try {
       var initialized = localStorage.getItem(STORAGE_INIT_KEY);
       var raw = localStorage.getItem(STORAGE_QUOTES_KEY);
@@ -63,7 +67,8 @@
         localStorage.setItem(STORAGE_SEED_V4_KEY, '1');
         localStorage.setItem(STORAGE_SEED_V5_KEY, '1');
         localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(DEFAULT_QUOTES));
-        return DEFAULT_QUOTES.slice();
+        cachedQuotes = DEFAULT_QUOTES.slice();
+        return cachedQuotes;
       }
       var parsed = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(parsed)) return [];
@@ -124,27 +129,39 @@
           localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(list));
         }
       }
-      return list;
+      cachedQuotes = list;
+      return cachedQuotes;
     } catch (e) {
-      return DEFAULT_QUOTES.slice();
+      cachedQuotes = DEFAULT_QUOTES.slice();
+      return cachedQuotes;
     }
   }
 
   function saveQuotes(quotes) {
+    cachedQuotes = Array.isArray(quotes) ? quotes.slice() : [];
     try {
       localStorage.setItem(STORAGE_INIT_KEY, '1');
-      localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(quotes));
+      localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(cachedQuotes));
     } catch (e) {}
   }
 
   function loadState(count) {
+    if (cachedState !== null) {
+      if (count > 0 && (cachedState.index < 0 || cachedState.index >= count)) {
+        cachedState.index = ((cachedState.index % count) + count) % count;
+      } else if (count <= 0) {
+        cachedState.index = 0;
+      }
+      return cachedState;
+    }
     var now = Date.now();
     try {
       var raw = localStorage.getItem(STORAGE_STATE_KEY);
       var parsed = raw ? JSON.parse(raw) : null;
       if (parsed && typeof parsed.index === 'number' && typeof parsed.startedAt === 'number') {
         var idx = count > 0 ? ((parsed.index % count) + count) % count : 0;
-        return { index: idx, startedAt: parsed.startedAt };
+        cachedState = { index: idx, startedAt: parsed.startedAt };
+        return cachedState;
       }
     } catch (e) {}
     var initial = { index: 0, startedAt: now };
@@ -153,8 +170,9 @@
   }
 
   function saveState(state) {
+    cachedState = { index: state.index, startedAt: state.startedAt };
     try {
-      localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(state));
+      localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(cachedState));
     } catch (e) {}
   }
 
@@ -181,7 +199,8 @@
     };
   }
 
-  function syncRotationTick() {
+  function syncRotationTick(force) {
+    if (!force && typeof document !== 'undefined' && document.hidden) return;
     var quotes = loadQuotes();
     if (quotes.length === 0) return;
 
@@ -204,11 +223,16 @@
 
     var countdownEl = document.getElementById('globalQuoteCountdown');
     if (countdownEl) {
+      var nextText;
       if (quotes.length <= 1) {
-        countdownEl.textContent = quotes.length === 1 ? '1 / 1' : '0';
+        nextText = quotes.length === 1 ? '1 / 1' : '0';
       } else {
         var remaining = Math.max(1, Math.ceil((ROTATION_MS - elapsed) / 1000));
-        countdownEl.textContent = (state.index + 1) + '/' + quotes.length + ' · ' + remaining + 's';
+        nextText = (state.index + 1) + '/' + quotes.length + ' · ' + remaining + 's';
+      }
+      if (nextText !== lastCountdownText) {
+        lastCountdownText = nextText;
+        countdownEl.textContent = nextText;
       }
     }
   }
@@ -225,6 +249,7 @@
     var countPillText = quotes.length === 0
       ? '0 quotes'
       : (quotes.length === 1 ? '1 / 1' : (state.index + 1) + '/' + quotes.length + ' · ' + remaining + 's');
+    lastCountdownText = countPillText;
 
     var activeMarkup = active
       ? '<span class="quote-mark-icon" aria-hidden="true">' +
@@ -322,7 +347,7 @@
       return;
     }
 
-    var quotes = loadQuotes();
+    var quotes = loadQuotes().slice();
     var firstNewIndex = quotes.length;
     quotes = quotes.concat(parsed);
     saveQuotes(quotes);
@@ -334,7 +359,7 @@
   };
 
   root.removeGlobalQuote = function (idx) {
-    var quotes = loadQuotes();
+    var quotes = loadQuotes().slice();
     if (idx < 0 || idx >= quotes.length) return;
     var state = loadState(quotes.length);
     quotes.splice(idx, 1);
@@ -386,8 +411,18 @@
     tickerId = setInterval(syncRotationTick, 1000);
 
     window.addEventListener('storage', function (e) {
-      if (e.key === STORAGE_QUOTES_KEY || e.key === STORAGE_STATE_KEY) {
+      if (e.key === STORAGE_QUOTES_KEY) {
+        cachedQuotes = null;
         renderQuoteUI();
+      } else if (e.key === STORAGE_STATE_KEY) {
+        cachedState = null;
+        renderQuoteUI();
+      }
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) {
+        syncRotationTick(true);
       }
     });
   }

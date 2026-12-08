@@ -250,6 +250,8 @@
     return fallbackPlant || null;
   }
 
+  const BOTANICAL_BLOB_URL_CACHE = Object.create(null);
+
   function getBotanicalSvgContent(slug, stage, isWithered) {
     const plantModule = root.NEPAL_PLANTS_REGISTRY[slug] || root.NEPAL_PLANTS_REGISTRY['rhododendron'];
     if (!plantModule || !plantModule.stages) return '';
@@ -259,21 +261,53 @@
     return plantModule.stages[stage] || plantModule.stages.mature || '';
   }
 
+  function getBotanicalBlobUrl(slug, stage, isWithered) {
+    const resolvedStage = isWithered ? 'withered' : (stage || 'mature');
+    const cacheKey = `${slug}:${resolvedStage}`;
+    if (BOTANICAL_BLOB_URL_CACHE[cacheKey]) {
+      return BOTANICAL_BLOB_URL_CACHE[cacheKey];
+    }
+    if (typeof Blob !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return null;
+    }
+    const rawContent = getBotanicalSvgContent(slug, stage, isWithered);
+    if (!rawContent) return null;
+    const xmlSafeContent = rawContent
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g, '&amp;');
+    const svgDoc = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${xmlSafeContent}</svg>`;
+    const blobUrl = URL.createObjectURL(new Blob([svgDoc], { type: 'image/svg+xml' }));
+    BOTANICAL_BLOB_URL_CACHE[cacheKey] = blobUrl;
+    return blobUrl;
+  }
+
   function getPlantGrowthSvg(plant, percent, isWithered) {
     const slug = getPlantSlug(plant);
     const stage = percent < 25 ? 'sprout' : (percent < 60 ? 'growing' : 'mature');
+    const blobUrl = getBotanicalBlobUrl(slug, stage, isWithered);
+    if (blobUrl) {
+      return `<img src="${blobUrl}" alt="" width="120" height="120" draggable="false" class="botanical-svg plant-${slug}">`;
+    }
     const content = getBotanicalSvgContent(slug, stage, isWithered);
     return `<svg width="120" height="120" viewBox="0 0 100 100" class="botanical-svg plant-${slug}">${content}</svg>`;
   }
 
   function getBotanicalAvatarSvg(plant) {
     const slug = getPlantSlug(plant);
+    const blobUrl = getBotanicalBlobUrl(slug, 'mature', false);
+    if (blobUrl) {
+      return `<img src="${blobUrl}" alt="" width="76" height="76" draggable="false" class="botanical-svg-avatar plant-${slug}" style="display:block;margin:0 auto;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.15));">`;
+    }
     const content = getBotanicalSvgContent(slug, 'mature', false);
     return `<svg width="76" height="76" viewBox="0 0 100 100" class="botanical-svg-avatar plant-${slug}" style="display:block;margin:0 auto;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.15));">${content}</svg>`;
   }
 
   function getBotanicalIconSvg(plant) {
     const slug = getPlantSlug(plant);
+    const blobUrl = getBotanicalBlobUrl(slug, 'mature', false);
+    if (blobUrl) {
+      return `<img src="${blobUrl}" alt="" width="36" height="36" draggable="false" class="botanical-svg-icon plant-${slug}" style="display:block;margin:0 auto;">`;
+    }
     const content = getBotanicalSvgContent(slug, 'mature', false);
     return `<svg width="36" height="36" viewBox="0 0 100 100" class="botanical-svg-icon plant-${slug}" style="display:block;margin:0 auto;">${content}</svg>`;
   }
@@ -337,8 +371,12 @@
     const slug = getPlantSlug(item);
     const stageInfo = getPlantStageInfo(item);
     const graphicStage = isWithered ? 'mature' : stageInfo.graphicStage;
-    const content = getBotanicalSvgContent(slug, graphicStage, isWithered);
     const scale = isWithered ? 0.88 : stageInfo.scale;
+    const blobUrl = getBotanicalBlobUrl(slug, graphicStage, isWithered);
+    if (blobUrl) {
+      return `<img src="${blobUrl}" alt="" width="24" height="24" draggable="false" class="botanical-svg-plot plant-${slug} stage-${stageInfo.stage}" style="display:block;margin:0 auto;width:100%!important;height:100%!important;transform:scale(${scale});transform-origin:50% 90%;pointer-events:none;">`;
+    }
+    const content = getBotanicalSvgContent(slug, graphicStage, isWithered);
     return `<svg width="24" height="24" viewBox="0 0 100 100" class="botanical-svg-plot plant-${slug} stage-${stageInfo.stage}" style="display:block;margin:0 auto;width:100%!important;height:100%!important;transform:scale(${scale});transform-origin:50% 90%;">${content}</svg>`;
   }
 
@@ -607,9 +645,14 @@
     let changed = false;
 
     try {
-      const res = await fetch(appendQuery(targetBase, `action=getForestData&_t=${Date.now()}`));
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const rows = await res.json();
+      let rows;
+      if (typeof root.fetchBackendJson === 'function') {
+        rows = await root.fetchBackendJson('action=getForestData');
+      } else {
+        const res = await fetch(appendQuery(targetBase, `action=getForestData&_t=${Date.now()}`));
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        rows = await res.json();
+      }
       const isValidForestResponse = Array.isArray(rows) && (
         rows.length === 0 ||
         (rows[0] && typeof rows[0] === 'object' && !Array.isArray(rows[0]) && typeof rows[0].date === 'string')
@@ -646,9 +689,14 @@
     const dayGroups = [];
     for (let d = 0; d < 7; d++) {
       try {
-        const res = await fetch(appendQuery(targetBase, `action=getWatchData&daysAgo=${d}&_t=${Date.now()}`));
-        if (!res.ok) continue;
-        const sessions = await res.json();
+        let sessions;
+        if (typeof root.fetchBackendJson === 'function') {
+          sessions = await root.fetchBackendJson(`action=getWatchData&daysAgo=${d}`);
+        } else {
+          const res = await fetch(appendQuery(targetBase, `action=getWatchData&daysAgo=${d}&_t=${Date.now()}`));
+          if (!res.ok) continue;
+          sessions = await res.json();
+        }
         if (!Array.isArray(sessions) || sessions.length === 0) continue;
         const targetDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - d);
         dayGroups.push({

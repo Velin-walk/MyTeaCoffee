@@ -108,6 +108,10 @@ function switchMainTab(tab) {
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
 
+    if (((typeof isForestRunning !== 'undefined' && isForestRunning) || (typeof openStartTime !== 'undefined' && openStartTime)) && typeof syncSharedTimerTick === 'function') {
+      syncSharedTimerTick(true);
+    }
+
     // Trigger charts redraw/resizing and fresh data load
     setTimeout(() => {
       window.dispatchEvent(new Event('resize'));
@@ -242,7 +246,11 @@ function updateForestDisplay(isWithered = false) {
     }
 
     if (svgContainer) {
-      svgContainer.innerHTML = getPlantGrowthSvgMarkup(plant, progressPercent, isWithered);
+      const nextMarkup = getPlantGrowthSvgMarkup(plant, progressPercent, isWithered);
+      if (svgContainer.dataset.lastMarkup !== nextMarkup) {
+        svgContainer.dataset.lastMarkup = nextMarkup;
+        svgContainer.innerHTML = nextMarkup;
+      }
     }
 
     if (stageLabel) {
@@ -293,7 +301,11 @@ function updateForestDisplay(isWithered = false) {
   }
 
   if (svgContainer) {
-    svgContainer.innerHTML = getPlantGrowthSvgMarkup(plant, progressPercent, isWithered);
+    const nextMarkup = getPlantGrowthSvgMarkup(plant, progressPercent, isWithered);
+    if (svgContainer.dataset.lastMarkup !== nextMarkup) {
+      svgContainer.dataset.lastMarkup = nextMarkup;
+      svgContainer.innerHTML = nextMarkup;
+    }
   }
 
   if (stageLabel) {
@@ -467,12 +479,15 @@ function renderMyForest() {
   const now = new Date();
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const startOfWeek = startOfDay - (now.getDay() * 24 * 60 * 60 * 1000);
+  const startOf30Days = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29).getTime();
 
   let filtered = history;
   if (forestActiveFilter === 'today') {
     filtered = history.filter(item => item.timestamp >= startOfDay);
   } else if (forestActiveFilter === 'week') {
     filtered = history.filter(item => item.timestamp >= startOfWeek);
+  } else if (forestActiveFilter === '30days') {
+    filtered = history.filter(item => item.timestamp >= startOf30Days);
   }
   filtered = filtered.slice().sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
 
@@ -518,9 +533,11 @@ function filterForestGrid(type) {
   forestActiveFilter = type;
   document.getElementById('filterTodayBtn')?.classList.toggle('active', type === 'today');
   document.getElementById('filterWeekBtn')?.classList.toggle('active', type === 'week');
+  document.getElementById('filter30DaysBtn')?.classList.toggle('active', type === '30days');
   document.getElementById('filterAllBtn')?.classList.toggle('active', type === 'all');
   document.getElementById('btnFilterToday')?.classList.toggle('active', type === 'today');
   document.getElementById('btnFilterWeek')?.classList.toggle('active', type === 'week');
+  document.getElementById('btnFilter30Days')?.classList.toggle('active', type === '30days');
   document.getElementById('btnFilterAll')?.classList.toggle('active', type === 'all');
   renderMyForest();
 }
@@ -536,9 +553,11 @@ function zoomForest(delta) {
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const startOfWeek = startOfDay - (now.getDay() * 24 * 60 * 60 * 1000);
+    const startOf30Days = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29).getTime();
     let filtered = history;
     if (forestActiveFilter === 'today') filtered = history.filter(i => i.timestamp >= startOfDay);
     else if (forestActiveFilter === 'week') filtered = history.filter(i => i.timestamp >= startOfWeek);
+    else if (forestActiveFilter === '30days') filtered = history.filter(i => i.timestamp >= startOf30Days);
     filtered = filtered.slice().sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
     adjustDioramaZoom(canvas, delta, filtered);
   }

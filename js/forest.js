@@ -211,7 +211,11 @@
         }
 
         if (graphic) {
-          graphic.innerHTML = getPlantGrowthSvg(plant, pct, isWithered);
+          const nextMarkup = getPlantGrowthSvg(plant, pct, isWithered);
+          if (graphic.dataset.lastMarkup !== nextMarkup) {
+            graphic.dataset.lastMarkup = nextMarkup;
+            graphic.innerHTML = nextMarkup;
+          }
         }
 
         if (status) {
@@ -262,7 +266,11 @@
       }
 
       if (graphic) {
-        graphic.innerHTML = getPlantGrowthSvg(plant, pct, isWithered);
+        const nextMarkup = getPlantGrowthSvg(plant, pct, isWithered);
+        if (graphic.dataset.lastMarkup !== nextMarkup) {
+          graphic.dataset.lastMarkup = nextMarkup;
+          graphic.innerHTML = nextMarkup;
+        }
       }
 
       if (status) {
@@ -661,12 +669,15 @@
       const now = new Date();
       const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
       const startOfWeek = startOfDay - (now.getDay() * 24 * 60 * 60 * 1000);
+      const startOf30Days = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29).getTime();
 
       let filtered = history;
       if (activeForestFilter === 'today') {
         filtered = history.filter(item => item.timestamp >= startOfDay);
       } else if (activeForestFilter === 'week') {
         filtered = history.filter(item => item.timestamp >= startOfWeek);
+      } else if (activeForestFilter === '30days') {
+        filtered = history.filter(item => item.timestamp >= startOf30Days);
       }
       filtered = filtered.slice().sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
 
@@ -711,9 +722,11 @@
       activeForestFilter = type;
       document.getElementById('btnFilterToday')?.classList.toggle('active', type === 'today');
       document.getElementById('btnFilterWeek')?.classList.toggle('active', type === 'week');
+      document.getElementById('btnFilter30Days')?.classList.toggle('active', type === '30days');
       document.getElementById('btnFilterAll')?.classList.toggle('active', type === 'all');
       document.getElementById('filterTodayBtn')?.classList.toggle('active', type === 'today');
       document.getElementById('filterWeekBtn')?.classList.toggle('active', type === 'week');
+      document.getElementById('filter30DaysBtn')?.classList.toggle('active', type === '30days');
       document.getElementById('filterAllBtn')?.classList.toggle('active', type === 'all');
       renderForestPlots();
     }
@@ -1015,18 +1028,31 @@
     });
 
     // Real-time clock update matching Study Charts Session Controls card
-    function updateForestRealTimeClock() {
+    let _lastForestClockDayKey = '';
+    let _cachedForestClockDateStr = '';
+
+    function updateForestRealTimeClock(force) {
+      if (!force && typeof document !== 'undefined' && document.hidden) return;
       const now = new Date();
       const hours = String(now.getHours()).padStart(2, '0');
       const minutes = String(now.getMinutes()).padStart(2, '0');
       const seconds = String(now.getSeconds()).padStart(2, '0');
-      const dateStr = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+      const dayKey = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate();
+      if (dayKey !== _lastForestClockDayKey) {
+        _lastForestClockDayKey = dayKey;
+        _cachedForestClockDateStr = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+      }
+      const timeStr = `${hours}:${minutes}:${seconds}`;
+      const dateStr = _cachedForestClockDateStr;
 
       const watchEl = document.getElementById('forestRealTimeWatch');
       const dateEl = document.getElementById('forestRealTimeDate');
-      if (watchEl) watchEl.innerText = `${hours}:${minutes}:${seconds}`;
-      if (dateEl) dateEl.innerText = dateStr;
+      if (watchEl && watchEl.textContent !== timeStr) watchEl.textContent = timeStr;
+      if (dateEl && dateEl.textContent !== dateStr) dateEl.textContent = dateStr;
     }
 
     setInterval(updateForestRealTimeClock, 1000);
-    updateForestRealTimeClock();
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) updateForestRealTimeClock(true);
+    });
+    updateForestRealTimeClock(true);

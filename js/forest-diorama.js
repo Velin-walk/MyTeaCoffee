@@ -1597,22 +1597,13 @@
   }
 
 
-  function computePlatformGeometry(N, items, state) {
-    const diamondW = N * TILE_W;
-    const diamondH = N * TILE_H;
-    const svgW = diamondW + PADDING_X * 2;
-    const svgH = diamondH + PADDING_TOP + WALL_DEPTH + PADDING_BOTTOM;
-    const centerX = svgW / 2;
-    const centerY = PADDING_TOP + diamondH / 2;
-
-    const cosA = Math.cos(state.yaw);
-    const sinA = Math.sin(state.yaw);
-    const pitch = state.pitch;
-    const wallDepth = WALL_DEPTH * (1.16 - pitch * 0.32);
-    const stepH = 15.5 * pitch;
-    const half = N / 2;
-
+  function getStaticGroveLayout(N, items, state) {
     const orderedItems = items.slice();
+    const layoutKey = `${N}:${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
+    if (state && state.cachedLayout && state.cachedLayout.key === layoutKey) {
+      return state.cachedLayout;
+    }
+
     const { ponds, pondTileKeys } = buildForestPonds(N, orderedItems.length);
     const { streams, streamTileKeys, streamCellMap } = buildForestStreams(N, ponds, pondTileKeys);
     const { trailTileKeys, trailCellMap, trailHeadEdges } = buildForestTrails(N, ponds, pondTileKeys);
@@ -1638,6 +1629,53 @@
         }
       });
     });
+
+    const layout = {
+      key: layoutKey,
+      orderedItems,
+      ponds,
+      pondTileKeys,
+      streams,
+      streamTileKeys,
+      streamCellMap,
+      trailTileKeys,
+      trailCellMap,
+      trailHeadEdges,
+      steplandLevels,
+      occupiedMap,
+      streamBorderEdges
+    };
+    if (state) state.cachedLayout = layout;
+    return layout;
+  }
+
+  function computePlatformGeometry(N, items, state, lite) {
+    const diamondW = N * TILE_W;
+    const diamondH = N * TILE_H;
+    const svgW = diamondW + PADDING_X * 2;
+    const svgH = diamondH + PADDING_TOP + WALL_DEPTH + PADDING_BOTTOM;
+    const centerX = svgW / 2;
+    const centerY = PADDING_TOP + diamondH / 2;
+
+    const cosA = Math.cos(state.yaw);
+    const sinA = Math.sin(state.yaw);
+    const pitch = state.pitch;
+    const wallDepth = WALL_DEPTH * (1.16 - pitch * 0.32);
+    const stepH = 15.5 * pitch;
+    const half = N / 2;
+
+    const {
+      orderedItems,
+      ponds,
+      pondTileKeys,
+      streamCellMap,
+      trailTileKeys,
+      trailCellMap,
+      trailHeadEdges,
+      steplandLevels,
+      occupiedMap,
+      streamBorderEdges
+    } = getStaticGroveLayout(N, items, state);
 
     // 4 platform corners in clockwise grid order (base level = 0)
     const corners = [
@@ -1702,18 +1740,24 @@
           y: p0.y + (p1.y - p0.y) * tEnd - elev
         };
         segTopPts.push(`${segA.x.toFixed(1)},${segA.y.toFixed(1)} ${segB.x.toFixed(1)},${segB.y.toFixed(1)}`);
-        turfMarkup.push(renderScallopedTurfEdge(segA, segB, edge.isShaded, N, edge.turfSeed + i * 17, 3));
+        if (!lite) {
+          turfMarkup.push(renderScallopedTurfEdge(segA, segB, edge.isShaded, N, edge.turfSeed + i * 17, 3));
+        }
       }
 
       const wallPts = `${segTopPts.join(' ')} ${p1.x.toFixed(1)},${(p1.y + wallDepth).toFixed(1)} ${p0.x.toFixed(1)},${(p0.y + wallDepth).toFixed(1)}`;
-      const clipId = `soil-clip-${state.uid}-e${edge.idx}`;
       const gradId = edge.isShaded ? 'isoSoilGradR' : 'isoSoilGradL';
 
-      clipDefs.push(`<clipPath id="${clipId}"><polygon points="${wallPts}"/></clipPath>`);
-      wallsMarkup.push(
-        `<polygon points="${wallPts}" fill="url(#${gradId})"/>` +
-        `<g clip-path="url(#${clipId})">${renderSoilStones(p0, p1, edge.isShaded, N, wallDepth, edge.stoneSeed)}</g>`
-      );
+      if (lite) {
+        wallsMarkup.push(`<polygon points="${wallPts}" fill="url(#${gradId})"/>`);
+      } else {
+        const clipId = `soil-clip-${state.uid}-e${edge.idx}`;
+        clipDefs.push(`<clipPath id="${clipId}"><polygon points="${wallPts}"/></clipPath>`);
+        wallsMarkup.push(
+          `<polygon points="${wallPts}" fill="url(#${gradId})"/>` +
+          `<g clip-path="url(#${clipId})">${renderSoilStones(p0, p1, edge.isShaded, N, wallDepth, edge.stoneSeed)}</g>`
+        );
+      }
     });
 
     // Checkerboard grass platform tiles sorted back-to-front along rotated depth
@@ -1764,6 +1808,8 @@
     const tilesMarkup = [];
     const terrainPropsMarkup = [];
     const pinPositions = [];
+    const tilePtsByIdx = new Map();
+    let selectedTilePts = '';
 
     cells.forEach(({ r, c, cu, cv, level }, orderIdx) => {
       const u0 = c - half;
@@ -1802,16 +1848,15 @@
       const fill = getTerraceGrassColor(level, isEven);
       const occ = occupiedMap.get(`${r},${c}`);
       const isSelected = occ && state.selectedIdx === occ.idx;
+      if (occ) {
+        tilePtsByIdx.set(occ.idx, polyPts);
+        if (isSelected) selectedTilePts = polyPts;
+      }
 
       tilesMarkup.push(
         `<polygon points="${polyPts}" fill="${fill}" stroke="rgba(40,70,10,0.10)" stroke-width="0.6"/>` +
-        renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level)
+        (lite ? '' : renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level))
       );
-      if (isSelected) {
-        tilesMarkup.push(
-          `<polygon points="${polyPts}" fill="rgba(255,248,180,0.42)" stroke="#fff59d" stroke-width="2"/>`
-        );
-      }
 
       const streamCell = streamCellMap.get(`${r},${c}`);
       const trailCell = trailCellMap.get(`${r},${c}`);
@@ -1844,7 +1889,7 @@
       const cellKey = `${r},${c}`;
       const isPond = pondTileKeys.has(cellKey);
       const isTrail = trailTileKeys.has(cellKey);
-      if (!isPond && !isTrail) {
+      if (!lite && !isPond && !isTrail) {
         const stoneSeed = r * 173 + c * 257 + N * 41;
         const stoneRoll = seededRand(stoneSeed);
         const interiorThresh = N <= 6 ? 0.34 : (occ ? 0.25 : 0.22);
@@ -1862,7 +1907,7 @@
       }
 
       // Stones & granite/cobble clusters AROUND the outer forest rim
-      if (!isPond) {
+      if (!lite && !isPond) {
         const borderSpecs = [];
         if (r === 0) borderSpecs.push({ dir: 'N', du: 0, dv: -0.44, nu: 0, nv: -1, tu: 1, tv: 0 });
         if (c === N - 1) borderSpecs.push({ dir: 'E', du: 0.44, dv: 0, nu: 1, nv: 0, tu: 0, tv: 1 });
@@ -1914,7 +1959,7 @@
           zIdx,
           isSelected
         });
-      } else if (!isPond && !isStreamTile && !isTrail) {
+      } else if (!lite && !isPond && !isStreamTile && !isTrail) {
         const propSvg = renderTerrainProp(r * 97 + c * 193 + N * 31);
         if (propSvg) {
           terrainPropsMarkup.push(
@@ -1931,7 +1976,8 @@
       clipDefs: clipDefs.join(''),
       wallsMarkup: wallsMarkup.join(''),
       tilesMarkup: tilesMarkup.join(''),
-      pondsMarkup: '',
+      selectedTilePts,
+      tilePtsByIdx,
       turfMarkup: turfMarkup.join(''),
       terrainPropsMarkup: terrainPropsMarkup.join(''),
       pinPositions,
@@ -2104,48 +2150,62 @@
       <stop offset="0%" stop-color="#9be7f2"/>
       <stop offset="100%" stop-color="#38b6d4" stop-opacity="0"/>
     </radialGradient>
-    <filter id="isoIslandShadowBlur" x="-15%" y="-15%" width="130%" height="130%">
-      <feGaussianBlur stdDeviation="12"/>
-    </filter>
-    <filter id="isoContactShadowBlur" x="-10%" y="-30%" width="120%" height="160%">
-      <feGaussianBlur stdDeviation="4"/>
-    </filter>
+    <radialGradient id="isoIslandShadowGrad" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#071610" stop-opacity="0.34"/>
+      <stop offset="70%" stop-color="#071610" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#071610" stop-opacity="0.06"/>
+    </radialGradient>
   `;
 
-  function updateProjectedFrameInPlace(container, state) {
+  function buildDynamicSceneInnerMarkup(geom, lite) {
+    const selStyle = geom.selectedTilePts ? '' : ' style="display:none"';
+    return (
+      `<defs class="iso-clip-defs">${geom.clipDefs}</defs>` +
+      `<polygon class="iso-island-shadow" points="${geom.shadowPts}" fill="url(#isoIslandShadowGrad)"/>` +
+      `<g class="iso-walls-layer">${geom.wallsMarkup}</g>` +
+      `<g class="iso-tiles-layer">${geom.tilesMarkup}</g>` +
+      `<g class="iso-selection-layer"><polygon class="iso-selected-tile" points="${geom.selectedTilePts}" fill="rgba(255,248,180,0.42)" stroke="#fff59d" stroke-width="2"${selStyle}/></g>` +
+      `<g class="iso-turf-layer">${geom.turfMarkup}</g>` +
+      `<g class="iso-terrain-props-layer">${geom.terrainPropsMarkup}</g>`
+    );
+  }
+
+  function updateProjectedFrameInPlace(container, state, lite) {
     const items = state.latestItems;
     const N = computeGridSize(items.length);
-    const geom = computePlatformGeometry(N, items, state);
+    const geom = computePlatformGeometry(N, items, state, Boolean(lite));
+    state.tilePtsByIdx = geom.tilePtsByIdx;
 
     const svg = container.querySelector('.iso-island-svg');
     if (!svg) return;
 
-    const defsEl = svg.querySelector('.iso-island-defs');
-    const shadowPoly = svg.querySelector('.iso-island-shadow');
-    const wallsGroup = svg.querySelector('.iso-walls-layer');
-    const tilesGroup = svg.querySelector('.iso-tiles-layer');
-    const pondsGroup = svg.querySelector('.iso-ponds-layer');
-    const turfGroup = svg.querySelector('.iso-turf-layer');
-    const propsGroup = svg.querySelector('.iso-terrain-props-layer');
+    const dynamicScene = svg.querySelector('.iso-dynamic-scene');
+    if (dynamicScene) {
+      dynamicScene.innerHTML = buildDynamicSceneInnerMarkup(geom, Boolean(lite));
+    }
 
-    if (defsEl) defsEl.innerHTML = SVG_STATIC_DEFS + geom.clipDefs;
-    if (shadowPoly) shadowPoly.setAttribute('points', geom.shadowPts);
-    if (wallsGroup) wallsGroup.innerHTML = geom.wallsMarkup;
-    if (tilesGroup) tilesGroup.innerHTML = geom.tilesMarkup;
-    if (pondsGroup) pondsGroup.innerHTML = geom.pondsMarkup;
-    if (turfGroup) turfGroup.innerHTML = geom.turfMarkup;
-    if (propsGroup) propsGroup.innerHTML = geom.terrainPropsMarkup;
-
-    const overlay = container.querySelector('.iso-plants-overlay');
-    if (overlay) {
+    const pinByIdx = state.pinByIdx;
+    if (pinByIdx && pinByIdx.size > 0) {
       geom.pinPositions.forEach((p) => {
-        const pin = overlay.querySelector(`.iso-plant-pin[data-tree-idx="${p.idx}"]`);
+        const pin = pinByIdx.get(p.idx);
         if (pin) {
           pin.style.left = `${p.leftPct}%`;
           pin.style.top = `${p.topPct}%`;
           pin.style.zIndex = String(p.zIdx);
         }
       });
+    } else {
+      const overlay = container.querySelector('.iso-plants-overlay');
+      if (overlay) {
+        geom.pinPositions.forEach((p) => {
+          const pin = overlay.querySelector(`.iso-plant-pin[data-tree-idx="${p.idx}"]`);
+          if (pin) {
+            pin.style.left = `${p.leftPct}%`;
+            pin.style.top = `${p.topPct}%`;
+            pin.style.zIndex = String(p.zIdx);
+          }
+        });
+      }
     }
   }
 
@@ -2154,7 +2214,7 @@
     state.rafPending = true;
     requestAnimationFrame(() => {
       state.rafPending = false;
-      updateProjectedFrameInPlace(container, state);
+      updateProjectedFrameInPlace(container, state, state.isDragging);
     });
   }
 
@@ -2352,9 +2412,12 @@
       activePointerId = null;
       syncCameraToolbarUI(container, state);
       if (state.isDragging) {
-        setTimeout(() => {
-          state.isDragging = false;
-        }, 30);
+        const wasRotate = dragMode === 'rotate';
+        state.isDragging = false;
+        state.pinchCooldownUntil = Date.now() + 30;
+        if (wasRotate) {
+          updateProjectedFrameInPlace(container, state, false);
+        }
       }
     };
 
@@ -2367,8 +2430,85 @@
       if (e.target.closest('.iso-plant-pin')) return;
       state.yaw = DEFAULT_YAW;
       state.pitch = DEFAULT_PITCH;
-      updateProjectedFrameInPlace(container, state);
+      updateProjectedFrameInPlace(container, state, false);
     });
+  }
+
+  function buildInspectorHtml(orderedItems, selectedIdx) {
+    const selectedItem =
+      selectedIdx !== null && orderedItems[selectedIdx]
+        ? orderedItems[selectedIdx]
+        : (orderedItems.length > 0 ? orderedItems[orderedItems.length - 1] : null);
+
+    if (!selectedItem) {
+      return `
+        <div class="iso-inspector-bar iso-inspector-empty">
+          <button type="button" class="btn-empty-grassland-cue" onclick="scrollToForestTimer()">
+            Start focus timer to plant your first tree
+          </button>
+        </div>
+      `;
+    }
+
+    const isWith = !selectedItem.isHealthy;
+    const stageInfo = typeof root.getPlantStageInfo === 'function'
+      ? root.getPlantStageInfo(selectedItem)
+      : { stage: selectedItem.stage || 'mature' };
+    const stageLabel = formatStageLabel(stageInfo.stage, isWith);
+    const timeLabel = formatItemDateTime(selectedItem.timestamp);
+    return `
+      <div class="iso-inspector-bar">
+        <div class="iso-inspector-primary">
+          <span class="iso-inspector-nepali">${escapeHtml(selectedItem.nepali || selectedItem.english || 'Tree')}</span>
+          <span class="iso-inspector-sep">·</span>
+          <span class="iso-inspector-english">${escapeHtml(selectedItem.english || '')}</span>
+        </div>
+        <div class="iso-inspector-meta">
+          <span class="iso-inspector-nums">${Number(selectedItem.minutes || 0)} min</span>
+          <span class="iso-inspector-sep">·</span>
+          <span>${escapeHtml(timeLabel)}</span>
+          <span class="iso-inspector-sep">·</span>
+          <span class="${isWith ? 'iso-status-withered' : 'iso-status-healthy'}">${escapeHtml(stageLabel)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function updateSelectedTreeInPlace(container, state, nextIdx) {
+    const prevIdx = state.selectedIdx;
+    if (prevIdx === nextIdx) return;
+    state.selectedIdx = nextIdx;
+
+    if (state.pinByIdx) {
+      const prevPin = prevIdx !== null ? state.pinByIdx.get(prevIdx) : null;
+      if (prevPin) {
+        prevPin.classList.remove('is-selected');
+        const z = parseInt(prevPin.style.zIndex || '10', 10);
+        if (!isNaN(z) && z > 10) prevPin.style.zIndex = String(z - 1);
+      }
+      const nextPin = state.pinByIdx.get(nextIdx);
+      if (nextPin) {
+        nextPin.classList.add('is-selected');
+        const z = parseInt(nextPin.style.zIndex || '10', 10);
+        if (!isNaN(z)) nextPin.style.zIndex = String(z + 1);
+      }
+    }
+
+    const selPoly = container.querySelector('.iso-selected-tile');
+    if (selPoly) {
+      const pts = state.tilePtsByIdx ? state.tilePtsByIdx.get(nextIdx) : '';
+      if (pts) {
+        selPoly.setAttribute('points', pts);
+        selPoly.style.display = '';
+      } else {
+        selPoly.style.display = 'none';
+      }
+    }
+
+    const inspectorEl = container.querySelector('.iso-inspector-bar');
+    if (inspectorEl) {
+      inspectorEl.outerHTML = buildInspectorHtml(state.latestItems, nextIdx);
+    }
   }
 
   function renderForestDiorama(container, filteredItems, options) {
@@ -2381,7 +2521,8 @@
     bindContainerInteractions(container, state);
 
     const N = computeGridSize(items.length);
-    const geom = computePlatformGeometry(N, items, state);
+    const geom = computePlatformGeometry(N, items, state, false);
+    state.tilePtsByIdx = geom.tilePtsByIdx;
 
     const plantOverlays = geom.pinPositions.map((p) => {
       const item = p.item;
@@ -2408,44 +2549,7 @@
       `;
     });
 
-    const selectedItem =
-      state.selectedIdx !== null && geom.orderedItems[state.selectedIdx]
-        ? geom.orderedItems[state.selectedIdx]
-        : (geom.orderedItems.length > 0 ? geom.orderedItems[geom.orderedItems.length - 1] : null);
-
-    let inspectorHtml = '';
-    if (selectedItem) {
-      const isWith = !selectedItem.isHealthy;
-      const stageInfo = typeof root.getPlantStageInfo === 'function'
-        ? root.getPlantStageInfo(selectedItem)
-        : { stage: selectedItem.stage || 'mature' };
-      const stageLabel = formatStageLabel(stageInfo.stage, isWith);
-      const timeLabel = formatItemDateTime(selectedItem.timestamp);
-      inspectorHtml = `
-        <div class="iso-inspector-bar">
-          <div class="iso-inspector-primary">
-            <span class="iso-inspector-nepali">${escapeHtml(selectedItem.nepali || selectedItem.english || 'Tree')}</span>
-            <span class="iso-inspector-sep">·</span>
-            <span class="iso-inspector-english">${escapeHtml(selectedItem.english || '')}</span>
-          </div>
-          <div class="iso-inspector-meta">
-            <span class="iso-inspector-nums">${Number(selectedItem.minutes || 0)} min</span>
-            <span class="iso-inspector-sep">·</span>
-            <span>${escapeHtml(timeLabel)}</span>
-            <span class="iso-inspector-sep">·</span>
-            <span class="${isWith ? 'iso-status-withered' : 'iso-status-healthy'}">${escapeHtml(stageLabel)}</span>
-          </div>
-        </div>
-      `;
-    } else {
-      inspectorHtml = `
-        <div class="iso-inspector-bar iso-inspector-empty">
-          <button type="button" class="btn-empty-grassland-cue" onclick="scrollToForestTimer()">
-            Start focus timer to plant your first tree
-          </button>
-        </div>
-      `;
-    }
+    const inspectorHtml = buildInspectorHtml(geom.orderedItems, state.selectedIdx);
 
     const baseWidth = Math.max(540, Math.round(geom.svgW));
     const zoomPct = Math.round(state.zoom * 100);
@@ -2478,22 +2582,8 @@
         <div class="iso-stage-viewport" style="cursor:${viewportCursor};user-select:none;touch-action:${viewportTouchAction};">
           <div class="iso-island-scaler" style="${scalerStyle}">
             <svg class="iso-island-svg" viewBox="0 0 ${geom.svgW} ${geom.svgH}" width="100%" height="auto" role="img" aria-label="Isometric forest platform with ${geom.orderedItems.length} planted trees">
-              <defs class="iso-island-defs">
-                ${SVG_STATIC_DEFS}
-                ${geom.clipDefs}
-              </defs>
-
-              <polygon class="iso-island-shadow" points="${geom.shadowPts}" fill="rgba(7, 22, 16, 0.38)" filter="url(#isoIslandShadowBlur)"/>
-
-              <g class="iso-walls-layer">${geom.wallsMarkup}</g>
-
-              <g class="iso-tiles-layer">${geom.tilesMarkup}</g>
-
-              <g class="iso-ponds-layer" pointer-events="none">${geom.pondsMarkup}</g>
-
-              <g class="iso-turf-layer">${geom.turfMarkup}</g>
-
-              <g class="iso-terrain-props-layer">${geom.terrainPropsMarkup}</g>
+              <defs class="iso-static-defs">${SVG_STATIC_DEFS}</defs>
+              <g class="iso-dynamic-scene">${buildDynamicSceneInnerMarkup(geom, false)}</g>
             </svg>
 
             <div class="iso-plants-overlay">
@@ -2535,14 +2625,16 @@
       });
     });
 
+    const pinByIdx = new Map();
     const treeNodes = container.querySelectorAll('.iso-plant-pin');
     treeNodes.forEach((node) => {
+      const idxAttr = parseInt(node.getAttribute('data-tree-idx'), 10);
+      if (!isNaN(idxAttr)) pinByIdx.set(idxAttr, node);
+
       const selectTree = () => {
         if (state.isDragging || state.isPinching || Date.now() < state.pinchCooldownUntil) return;
-        const idx = parseInt(node.getAttribute('data-tree-idx'), 10);
-        if (!isNaN(idx)) {
-          state.selectedIdx = idx;
-          renderForestDiorama(container, items, opts);
+        if (!isNaN(idxAttr)) {
+          updateSelectedTreeInPlace(container, state, idxAttr);
         }
       };
       node.addEventListener('click', selectTree);
@@ -2553,6 +2645,7 @@
         }
       });
     });
+    state.pinByIdx = pinByIdx;
   }
 
   function adjustDioramaZoom(container, delta, items) {

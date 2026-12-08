@@ -1,5 +1,6 @@
     // ============= UNIFIED MASTER TIMER & WATCH SYNC =============
     var forestFixedTimeout = null;
+    var _lastSyncedElapsedSec = -1;
 
     function getSafeFallbackPlant() {
       const p = (typeof getSelectedPlant === 'function' ? getSelectedPlant() : null)
@@ -68,38 +69,52 @@
       }, Math.min(delay, 2147483647));
     }
 
-    function syncSharedTimerTick() {
+    function syncSharedTimerTick(forceUpdate = false) {
       if (!isForestRunning && !openStartTime) return;
       const now = Date.now();
       const startTime = openStartTime || forestSessionStartTime || now;
       const elapsed = Math.max(0, Math.floor((now - startTime) / 1000));
+      const fixedRemaining = forestTimerMode === 'fixed'
+        ? Math.max(0, Math.round((forestSessionEndTime - now) / 1000))
+        : 0;
+
+      if (!forceUpdate && elapsed === _lastSyncedElapsedSec && (forestTimerMode !== 'fixed' || fixedRemaining > 0)) {
+        return;
+      }
+      _lastSyncedElapsedSec = elapsed;
 
       openSecs = elapsed;
       forestOpenElapsedSeconds = elapsed;
 
-      // 1. Update Study Charts Chronometer / Open Watch
-      const openDisplay = document.getElementById('openDisplay');
-      if (openDisplay) {
-        openDisplay.innerText = fmt(elapsed, true);
-        openDisplay.style.color = '#FFD700';
+      const isPageHidden = typeof document !== 'undefined' && document.hidden;
+
+      if (!isPageHidden || forceUpdate) {
+        const chartsContainer = document.querySelector('.dashboard-container');
+        const isChartsVisible = !chartsContainer || chartsContainer.style.display !== 'none';
+        if (isChartsVisible) {
+          // 1. Update Study Charts Chronometer / Open Watch
+          const openDisplay = document.getElementById('openDisplay');
+          if (openDisplay) {
+            openDisplay.innerText = fmt(elapsed, true);
+          }
+          const cardOpen = document.getElementById('card-open');
+          if (cardOpen) {
+            let progress = ((elapsed % 3600) / 3600) * 100;
+            cardOpen.style.background = `linear-gradient(to right, #38bdf8 ${progress}%, var(--text) ${progress}%)`;
+          }
+        }
       }
-      const cardOpen = document.getElementById('card-open');
-      if (cardOpen) {
-        let progress = ((elapsed % 3600) / 3600) * 100;
-        cardOpen.style.background = `linear-gradient(to right, #38bdf8 ${progress}%, var(--text) ${progress}%)`;
-      }
-      if (typeof toggleButtons === 'function') {
-        toggleButtons('O', true);
-      }
+
+      const forestSection = document.getElementById('nepalForestTab');
+      const isForestVisible = !forestSection || forestSection.style.display !== 'none';
 
       // 2. Update Nepal Forest Watch Display
       if (forestTimerMode === 'fixed') {
-        const remaining = Math.max(0, Math.round((forestSessionEndTime - now) / 1000));
-        forestRemainingSeconds = remaining;
-        if (typeof updateForestDisplay === 'function') {
+        forestRemainingSeconds = fixedRemaining;
+        if ((!isPageHidden || forceUpdate) && isForestVisible && typeof updateForestDisplay === 'function') {
           updateForestDisplay();
         }
-        if (remaining <= 0) {
+        if (fixedRemaining <= 0) {
           if (typeof finishForestSession === 'function') finishForestSession();
           else finishAndPlantSharedSession(false);
         }
@@ -127,7 +142,7 @@
           }
         }
 
-        if (typeof updateForestDisplay === 'function') {
+        if ((!isPageHidden || forceUpdate) && isForestVisible && typeof updateForestDisplay === 'function') {
           updateForestDisplay();
         }
       }
@@ -216,7 +231,8 @@
       if (btnModeFixed) btnModeFixed.classList.toggle('active', forestTimerMode === 'fixed');
       if (btnModeOpen) btnModeOpen.classList.toggle('active', forestTimerMode === 'open');
 
-      syncSharedTimerTick();
+      _lastSyncedElapsedSec = -1;
+      syncSharedTimerTick(true);
       if (isForestRunning) {
         openInt = setInterval(syncSharedTimerTick, 500);
         forestTimerInterval = openInt;
@@ -245,6 +261,7 @@
 
       // Reset internal states unconditionally first so timer can never get stuck
       isForestRunning = false;
+      _lastSyncedElapsedSec = -1;
       openStartTime = null;
       forestSessionStartTime = null;
       forestSessionEndTime = null;
@@ -365,6 +382,9 @@
     }
 
     function saveState(type, startTime, targetDuration = null) {
+      if (typeof invalidateBackendFetchCache === 'function') {
+        invalidateBackendFetchCache('action=getState');
+      }
       try {
         const url = (typeof getEffectiveWebAppUrl === 'function') ? getEffectiveWebAppUrl() : WEB_APP_URL;
         fetch(url, {
@@ -378,6 +398,9 @@
 
     // Refresh all charts and dashboard panels
     function refreshAllDashboardMetrics() {
+      if (typeof invalidateBackendFetchCache === 'function') {
+        invalidateBackendFetchCache();
+      }
       if (typeof loadChartDailyWithCache === 'function') loadChartDailyWithCache();
       if (typeof loadChartWeeklyWithCache === 'function') loadChartWeeklyWithCache();
       if (typeof loadChartMonthlyWithCache === 'function') loadChartMonthlyWithCache();
@@ -428,7 +451,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && ((typeof isForestRunning !== 'undefined' && isForestRunning) || (typeof openStartTime !== 'undefined' && openStartTime))) {
-        syncSharedTimerTick();
+        syncSharedTimerTick(true);
         checkRemoteState();
       }
     });
