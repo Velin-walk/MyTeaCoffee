@@ -53,6 +53,8 @@ const APP_SHELL_URLS = [
   '/plants/yarsagumba.js',
   '/plants/curcuma-aromatica.js',
   '/plants/monstera.js',
+  '/plants/blue-phalaenopsis-orchid.js',
+  '/plants/vibrant-phalaenopsis-orchid.js',
   '/plants/registry.js'
 ];
 

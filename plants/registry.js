@@ -27,7 +27,9 @@
     'panch-aunle',
     'yarsagumba',
     'curcuma-aromatica',
-    'monstera'
+    'monstera',
+    'blue-phalaenopsis-orchid',
+    'vibrant-phalaenopsis-orchid'
   ];
 
   // Build canonical NEPAL_PLANTS array
@@ -164,10 +166,34 @@
     'monsterra': 'monstera',
     'monstera deliciosa': 'monstera',
     'swiss cheese plant': 'monstera',
-    'मोन्स्टेरा': 'monstera'
+    'मोन्स्टेरा': 'monstera',
+    'blue-phalaenopsis-orchid': 'blue-phalaenopsis-orchid',
+    'blue phalaenopsis orchid': 'blue-phalaenopsis-orchid',
+    'blue phalaenopsis': 'blue-phalaenopsis-orchid',
+    'phalaenopsis orchid': 'blue-phalaenopsis-orchid',
+    'phalaenopsis': 'blue-phalaenopsis-orchid',
+    'phalaenopsis aphrodite': 'blue-phalaenopsis-orchid',
+    'blue orchid': 'blue-phalaenopsis-orchid',
+    'blue moth orchid': 'blue-phalaenopsis-orchid',
+    'moth orchid': 'blue-phalaenopsis-orchid',
+    'नीलो सुनाखरी': 'blue-phalaenopsis-orchid',
+    'नीलो सुनखरी': 'blue-phalaenopsis-orchid',
+    'नीलो फालेनोप्सिस सुनाखरी': 'blue-phalaenopsis-orchid',
+    'vibrant-phalaenopsis-orchid': 'vibrant-phalaenopsis-orchid',
+    'vibrant phalaenopsis moth orchid': 'vibrant-phalaenopsis-orchid',
+    'vibrant phalaenopsis orchid': 'vibrant-phalaenopsis-orchid',
+    'vibrant phalaenopsis': 'vibrant-phalaenopsis-orchid',
+    'phalaenopsis moth orchid': 'vibrant-phalaenopsis-orchid',
+    'phalaenopsis × hybrida': 'vibrant-phalaenopsis-orchid',
+    'phalaenopsis x hybrida': 'vibrant-phalaenopsis-orchid',
+    'phalaenopsis hybrida': 'vibrant-phalaenopsis-orchid',
+    'रङ्गीन सुनाखरी': 'vibrant-phalaenopsis-orchid',
+    'रंगीन सुनाखरी': 'vibrant-phalaenopsis-orchid'
   };
 
   const ID_TO_SLUG = {
+    48: 'vibrant-phalaenopsis-orchid',
+    47: 'blue-phalaenopsis-orchid',
     46: 'monstera',
     45: 'curcuma-aromatica',
     44: 'yarsagumba',
@@ -220,6 +246,12 @@
       // Disambiguate multi-word phrases before token lookup
       if (normalized.indexOf('dwarf rhododendron') !== -1 || normalized.indexOf('rhododendron anthopogon') !== -1) {
         return 'sunpati';
+      }
+      if (normalized.indexOf('vibrant phalaenopsis') !== -1 || normalized.indexOf('phalaenopsis moth orchid') !== -1 || normalized.indexOf('phalaenopsis × hybrida') !== -1 || normalized.indexOf('phalaenopsis x hybrida') !== -1 || normalized.indexOf('रङ्गीन सुनाखरी') !== -1 || normalized.indexOf('रंगीन सुनाखरी') !== -1) {
+        return 'vibrant-phalaenopsis-orchid';
+      }
+      if (normalized.indexOf('phalaenopsis') !== -1 || normalized.indexOf('blue orchid') !== -1 || normalized.indexOf('moth orchid') !== -1 || normalized.indexOf('नीलो सुनाखरी') !== -1 || normalized.indexOf('नीलो सुनखरी') !== -1) {
+        return 'blue-phalaenopsis-orchid';
       }
 
       // Tokenize on separators so short words like 'बर' or 'sal' never match inside unrelated plant names
