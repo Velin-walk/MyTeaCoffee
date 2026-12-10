@@ -65,11 +65,13 @@
       const entries = [];
       let globalMax = 0;
 
-      const last30Days = Array.isArray(rawData) ? rawData.slice(-31).slice(1) : [];
+      const allRows = Array.isArray(rawData) && rawData.length > 1
+        ? rawData.slice(1).filter(row => row && row[0] && row[0] !== 'Error')
+        : [];
 
-      if (last30Days.length === 0) {
+      if (allRows.length === 0) {
         const now = new Date();
-        for (let d = 30; d >= 0; d--) {
+        for (let d = 59; d >= 0; d--) {
           const dt = new Date(now);
           dt.setDate(now.getDate() - d);
           const dateStr = dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
@@ -78,7 +80,7 @@
           if (shadowHours > globalMax) globalMax = shadowHours;
         }
       } else {
-        last30Days.forEach((row) => {
+        allRows.forEach((row) => {
           const dateStr = row[0];
           let dailyTotal = 0;
           for (let j = 1; j < row.length; j += 3) {
@@ -94,14 +96,16 @@
         });
       }
 
-      // Compute summary KPIs from real logged entries (fallback to shadow preview if none logged)
-      const loggedEntries = entries.filter(e => !e.isShadow);
+      // Compute 30-day summary KPIs from recent entries (fallback to shadow preview if none logged)
+      const kpiEntries = entries.slice(-30);
+      const loggedEntries = kpiEntries.filter(e => !e.isShadow);
       const useReal = loggedEntries.length > 0;
-      const statSource = useReal ? loggedEntries : entries;
+      const statSource = useReal ? loggedEntries : kpiEntries;
       const totalLoggedHrs = statSource.reduce((sum, e) => sum + e.hours, 0);
-      const avgHrs = entries.length > 0 ? (totalLoggedHrs / entries.length) : 0;
+      const avgHrs = kpiEntries.length > 0 ? (totalLoggedHrs / kpiEntries.length) : 0;
       let peakEntry = statSource[0] || { hours: 0, date: '' };
       statSource.forEach(e => { if (e.hours > peakEntry.hours) peakEntry = e; });
+      const overallPeak = entries.reduce((best, e) => (!e.isShadow && e.hours > best.hours) ? e : best, peakEntry);
       const goalDays = loggedEntries.filter(e => e.hours >= 6).length;
 
       const heroTotalEl = document.getElementById('monthlyHeroTotal');
@@ -112,22 +116,27 @@
       const statGoalDaysEl = document.getElementById('monthlyStatGoalDays');
 
       if (heroTotalEl) heroTotalEl.textContent = _formatMonthlyHours(totalLoggedHrs);
-      if (heroSubEl) heroSubEl.textContent = useReal ? `${entries.length}-day total` : `${entries.length}-day preview`;
+      if (heroSubEl) heroSubEl.textContent = useReal ? `${kpiEntries.length}-day total` : `${kpiEntries.length}-day preview`;
       if (statAvgEl) statAvgEl.textContent = avgHrs.toFixed(1) + 'h';
       if (statPeakEl) statPeakEl.textContent = peakEntry.hours.toFixed(1) + 'h';
-      if (statActiveEl) statActiveEl.textContent = `${loggedEntries.length}/${entries.length}`;
+      if (statActiveEl) statActiveEl.textContent = `${loggedEntries.length}/${kpiEntries.length}`;
       if (statGoalDaysEl) statGoalDaysEl.textContent = String(goalDays);
 
       const containerEl = document.getElementById(chartDivId);
       if (!containerEl) return;
 
-      const boxW = Math.max(280, Math.round(containerEl.clientWidth || 400));
+      const viewW = Math.max(280, Math.round(containerEl.clientWidth || 400));
       const boxH = Math.max(200, Math.round(containerEl.clientHeight || 295));
       const padLeft = 32;
-      const padRight = 14;
+      const innerPadLeft = 10;
+      const innerPadRight = 16;
       const padTop = 14;
       const padBottom = 26;
-      const plotW = Math.max(80, boxW - padLeft - padRight);
+      const viewportW = Math.max(120, viewW - padLeft);
+      const visiblePlotW = Math.max(80, viewportW - innerPadLeft - innerPadRight);
+      const stepPx = Math.max(20, visiblePlotW / 14);
+      const plotW = entries.length <= 1 ? visiblePlotW : Math.max(visiblePlotW, (entries.length - 1) * stepPx);
+      const innerSvgW = innerPadLeft + plotW + innerPadRight;
       const plotH = Math.max(80, boxH - padTop - padBottom);
 
       const yStep = globalMax <= 4 ? 1 : (globalMax <= 10 ? 2 : Math.ceil(globalMax / 4));
@@ -135,8 +144,8 @@
 
       const yFor = (val) => padTop + plotH - (Math.max(0, val) / yMax) * plotH;
       const xFor = (idx) => entries.length <= 1
-        ? padLeft + plotW / 2
-        : padLeft + (idx / (entries.length - 1)) * plotW;
+        ? innerPadLeft + plotW / 2
+        : innerPadLeft + (idx / (entries.length - 1)) * plotW;
 
       const pts = entries.map((e, idx) => ({
         x: xFor(idx),
@@ -144,7 +153,7 @@
         hours: e.hours,
         date: e.date,
         isShadow: e.isShadow,
-        isPeak: !e.isShadow && peakEntry === e && e.hours > 0
+        isPeak: !e.isShadow && overallPeak === e && e.hours > 0
       }));
 
       const linePath = _buildMonotoneSplinePath(pts);
@@ -157,13 +166,14 @@
       const successColor = themeColors.success || '#22c55e';
       const gradId = `monthlyAreaGrad_${chartDivId}`;
 
-      // Horizontal gridlines & Y labels
+      // Horizontal gridlines in scrollable plot & fixed Y-axis labels
+      let yAxisHtml = '';
       let gridHtml = '';
       for (let v = 0; v <= yMax; v += yStep) {
         const gy = yFor(v).toFixed(2);
         const isBase = v === 0;
-        gridHtml += `<line x1="${padLeft}" y1="${gy}" x2="${padLeft + plotW}" y2="${gy}" stroke="var(--border-color)" stroke-width="${isBase ? 1.2 : 1}" ${isBase ? '' : 'stroke-dasharray="3 4"'} opacity="${isBase ? 0.9 : 0.7}" />`;
-        gridHtml += `<text x="${padLeft - 7}" y="${(parseFloat(gy) + 3).toFixed(2)}" text-anchor="end" font-size="9.5" font-weight="600" fill="var(--text-tertiary)" style="font-variant-numeric: tabular-nums;">${v}h</text>`;
+        gridHtml += `<line x1="0" y1="${gy}" x2="${innerSvgW - innerPadRight}" y2="${gy}" stroke="var(--border-color)" stroke-width="${isBase ? 1.2 : 1}" ${isBase ? '' : 'stroke-dasharray="3 4"'} opacity="${isBase ? 0.9 : 0.7}" />`;
+        yAxisHtml += `<text x="${padLeft - 6}" y="${(parseFloat(gy) + 3).toFixed(2)}" text-anchor="end" font-size="9.5" font-weight="600" fill="var(--text-tertiary)" style="font-variant-numeric: tabular-nums;">${v}h</text>`;
       }
 
       // 6h daily goal reference line
@@ -171,19 +181,22 @@
       if (6 <= yMax) {
         const goalY = yFor(6).toFixed(2);
         goalLineHtml = `
-          <line x1="${padLeft}" y1="${goalY}" x2="${padLeft + plotW}" y2="${goalY}" stroke="${successColor}" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.55" />
-          <text x="${padLeft + plotW}" y="${(parseFloat(goalY) - 4).toFixed(2)}" text-anchor="end" font-size="8.5" font-weight="700" fill="${successColor}" opacity="0.85">6h goal</text>`;
+          <line x1="0" y1="${goalY}" x2="${innerSvgW - innerPadRight}" y2="${goalY}" stroke="${successColor}" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.55" />
+          <text x="${innerSvgW - innerPadRight}" y="${(parseFloat(goalY) - 4).toFixed(2)}" text-anchor="end" font-size="8.5" font-weight="700" fill="${successColor}" opacity="0.85">6h goal</text>`;
       }
 
-      // X-axis date ticks (evenly spaced including first and last)
+      // X-axis date ticks spaced cleanly from newest backwards so labels never overlap
       let xAxisHtml = '';
       if (pts.length > 0) {
-        const targetTicks = Math.min(5, pts.length);
-        const tickIndices = new Set();
-        for (let t = 0; t < targetTicks; t++) {
-          tickIndices.add(Math.round((t * (pts.length - 1)) / Math.max(1, targetTicks - 1)));
+        const tickIndices = [];
+        let lastTickX = Infinity;
+        for (let i = pts.length - 1; i >= 0; i--) {
+          if (i === pts.length - 1 || (lastTickX - pts[i].x) >= 68) {
+            tickIndices.push(i);
+            lastTickX = pts[i].x;
+          }
         }
-        tickIndices.forEach(idx => {
+        tickIndices.reverse().forEach(idx => {
           const p = pts[idx];
           const anchor = idx === 0 ? 'start' : (idx === pts.length - 1 ? 'end' : 'middle');
           xAxisHtml += `<text x="${p.x.toFixed(2)}" y="${(boxH - 6).toFixed(2)}" text-anchor="${anchor}" font-size="9.5" font-weight="600" fill="var(--text-secondary)">${p.date}</text>`;
@@ -194,6 +207,7 @@
       const sliceHalf = entries.length > 1 ? (plotW / (entries.length - 1)) / 2 : plotW / 2;
       let dotsHtml = '';
       let hitsHtml = '';
+      const hasRealAny = entries.some(e => !e.isShadow);
       pts.forEach((p, idx) => {
         const dotColor = p.isShadow ? 'var(--text-tertiary)' : (p.hours >= 6 ? successColor : primaryColor);
         const dotOpacity = p.isShadow ? '0.45' : '1';
@@ -205,31 +219,37 @@
           ${ringHtml}
           <circle class="monthly-dot" data-idx="${idx}" data-base-r="${baseR}" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${baseR}" fill="${dotColor}" fill-opacity="${dotOpacity}" stroke="var(--card-bg)" stroke-width="1.8" />`;
 
-        const hitX = Math.max(padLeft, p.x - sliceHalf);
-        const hitRight = Math.min(padLeft + plotW, p.x + sliceHalf);
-        hitsHtml += `<rect class="monthly-dot-hit" data-idx="${idx}" x="${hitX.toFixed(2)}" y="${padTop}" width="${Math.max(6, hitRight - hitX).toFixed(2)}" height="${plotH}" fill="transparent" />`;
+        const hitX = Math.max(0, p.x - sliceHalf);
+        const hitRight = Math.min(innerSvgW, p.x + sliceHalf);
+        hitsHtml += `<rect class="monthly-dot-hit" data-idx="${idx}" x="${hitX.toFixed(2)}" y="${padTop}" width="${Math.max(8, hitRight - hitX).toFixed(2)}" height="${plotH}" fill="transparent" />`;
       });
 
       containerEl.innerHTML = `
-        <svg class="monthly-svg-chart" viewBox="0 0 ${boxW} ${boxH}" role="img" aria-label="Monthly study analytics chart">
-          <defs>
-            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="${primaryColor}" stop-opacity="0.24" />
-              <stop offset="75%" stop-color="${primaryColor}" stop-opacity="0.06" />
-              <stop offset="100%" stop-color="${primaryColor}" stop-opacity="0.0" />
-            </linearGradient>
-          </defs>
-          ${gridHtml}
-          ${goalLineHtml}
-          ${areaPath ? `<path class="monthly-curve-area" d="${areaPath}" fill="url(#${gradId})" />` : ''}
-          ${linePath ? `<path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${primaryColor}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="${useReal ? 1 : 0.65}" />` : ''}
-          <line class="monthly-hover-guide" x1="0" y1="${padTop}" x2="0" y2="${baselineY}" stroke="var(--text-tertiary)" stroke-width="1" stroke-dasharray="2 3" opacity="0" />
-          ${dotsHtml}
-          ${xAxisHtml}
-          ${hitsHtml}
+        <svg class="monthly-yaxis-svg" width="${padLeft}" height="${boxH}" viewBox="0 0 ${padLeft} ${boxH}" aria-hidden="true">
+          ${yAxisHtml}
         </svg>
+        <div class="monthly-scroll-viewport sideways-scroll-strip" style="margin-left: ${padLeft}px; width: calc(100% - ${padLeft}px);">
+          <svg class="monthly-svg-chart" width="${innerSvgW}" height="${boxH}" viewBox="0 0 ${innerSvgW} ${boxH}" style="width: ${innerSvgW}px; min-width: ${innerSvgW}px;" role="img" aria-label="Monthly study analytics chart">
+            <defs>
+              <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="${primaryColor}" stop-opacity="0.24" />
+                <stop offset="75%" stop-color="${primaryColor}" stop-opacity="0.06" />
+                <stop offset="100%" stop-color="${primaryColor}" stop-opacity="0.0" />
+              </linearGradient>
+            </defs>
+            ${gridHtml}
+            ${goalLineHtml}
+            ${areaPath ? `<path class="monthly-curve-area" d="${areaPath}" fill="url(#${gradId})" />` : ''}
+            ${linePath ? `<path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${primaryColor}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="${hasRealAny ? 1 : 0.65}" />` : ''}
+            <line class="monthly-hover-guide" x1="0" y1="${padTop}" x2="0" y2="${baselineY}" stroke="var(--text-tertiary)" stroke-width="1" stroke-dasharray="2 3" opacity="0" />
+            ${dotsHtml}
+            ${xAxisHtml}
+            ${hitsHtml}
+          </svg>
+        </div>
         <div class="monthly-chart-tooltip" role="status" aria-live="polite"></div>`;
 
+      const scrollViewport = containerEl.querySelector('.monthly-scroll-viewport');
       const svgEl = containerEl.querySelector('.monthly-svg-chart');
       const guideEl = containerEl.querySelector('.monthly-hover-guide');
       const tooltipEl = containerEl.querySelector('.monthly-chart-tooltip');
@@ -262,10 +282,11 @@
         const hrsText = _formatMonthlyHours(p.hours);
         const tag = p.isShadow ? ' · Preview' : (p.hours >= 6 ? ' · Goal' : '');
         tooltipEl.innerHTML = `<div style="font-weight:700;">${p.date}${tag}</div><div style="opacity:0.9;">${hrsText}</div>`;
-        const leftPct = (p.x / boxW) * 100;
-        const clampedLeft = Math.max(16, Math.min(84, leftPct));
+        const currentScroll = scrollViewport ? scrollViewport.scrollLeft : 0;
+        const screenX = padLeft + p.x - currentScroll;
+        const clampedLeft = Math.max(46, Math.min(viewW - 46, screenX));
         const topPx = Math.max(36, p.y - 10);
-        tooltipEl.style.left = `${clampedLeft}%`;
+        tooltipEl.style.left = `${clampedLeft}px`;
         tooltipEl.style.top = `${topPx}px`;
         tooltipEl.classList.add('visible');
       };
@@ -275,9 +296,25 @@
         hit.addEventListener('mouseenter', () => showPoint(idx));
         hit.addEventListener('click', () => showPoint(idx));
       });
-      svgEl.addEventListener('mouseleave', clearHover);
+      if (svgEl) svgEl.addEventListener('mouseleave', clearHover);
 
-      containerEl._monthlyLastArgs = { rawData, chartDivId, lastW: boxW, lastH: boxH };
+      if (scrollViewport) {
+        const maxScroll = Math.max(0, scrollViewport.scrollWidth - scrollViewport.clientWidth);
+        const distFromRight = typeof containerEl._monthlyScrollFromRight === 'number'
+          ? containerEl._monthlyScrollFromRight
+          : 0;
+        scrollViewport.scrollLeft = Math.max(0, maxScroll - distFromRight);
+
+        if (typeof bindCardSidewaysScroll === 'function') {
+          bindCardSidewaysScroll(scrollViewport, (sl) => {
+            clearHover();
+            const currentMax = Math.max(0, scrollViewport.scrollWidth - scrollViewport.clientWidth);
+            containerEl._monthlyScrollFromRight = Math.max(0, currentMax - sl);
+          });
+        }
+      }
+
+      containerEl._monthlyLastArgs = { rawData, chartDivId, lastW: viewW, lastH: boxH };
       if (!containerEl._monthlyResizeObserved && typeof ResizeObserver !== 'undefined') {
         containerEl._monthlyResizeObserved = true;
         const ro = new ResizeObserver(() => {

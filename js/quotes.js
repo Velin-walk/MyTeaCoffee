@@ -12,6 +12,7 @@
   var STORAGE_SEED_V3_KEY = 'studyFlow_quotes_seed_v3';
   var STORAGE_SEED_V4_KEY = 'studyFlow_quotes_seed_v4';
   var STORAGE_SEED_V5_KEY = 'studyFlow_quotes_seed_v5';
+  var STORAGE_SEED_V6_KEY = 'studyFlow_quotes_seed_v6';
   var ROTATION_MS = 60 * 1000; // 1 minute per quote
 
   var DEFAULT_QUOTES = [
@@ -37,7 +38,8 @@
     { id: 'q-init-20', text: 'If you have option, choose the one that is going to set you free.', author: '' },
     { id: 'q-init-21', text: 'If it does not hurt physically, you can continue.', author: '' },
     { id: 'q-init-22', text: 'Pursue goals without suffering for it, once you realize purpose.', author: '' },
-    { id: 'q-init-23', text: 'The right thing to do and hard thing to do are usually the same thing.', author: '' }
+    { id: 'q-init-23', text: 'The right thing to do and hard thing to do are usually the same thing.', author: '' },
+    { id: 'q-init-24', text: 'REPITITION IS KING', author: '' }
   ];
 
   var isLoaderOpen = false;
@@ -66,6 +68,7 @@
         localStorage.setItem(STORAGE_SEED_V3_KEY, '1');
         localStorage.setItem(STORAGE_SEED_V4_KEY, '1');
         localStorage.setItem(STORAGE_SEED_V5_KEY, '1');
+        localStorage.setItem(STORAGE_SEED_V6_KEY, '1');
         localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(DEFAULT_QUOTES));
         cachedQuotes = DEFAULT_QUOTES.slice();
         return cachedQuotes;
@@ -117,7 +120,7 @@
       }
       if (!localStorage.getItem(STORAGE_SEED_V5_KEY)) {
         var addedV5 = false;
-        DEFAULT_QUOTES.slice(15).forEach(function (dq) {
+        DEFAULT_QUOTES.slice(15, 23).forEach(function (dq) {
           var exists = list.some(function (q) { return q.id === dq.id || q.text.trim() === dq.text.trim(); });
           if (!exists) {
             list.push(dq);
@@ -126,6 +129,20 @@
         });
         localStorage.setItem(STORAGE_SEED_V5_KEY, '1');
         if (addedV5) {
+          localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(list));
+        }
+      }
+      if (!localStorage.getItem(STORAGE_SEED_V6_KEY)) {
+        var addedV6 = false;
+        DEFAULT_QUOTES.slice(23).forEach(function (dq) {
+          var exists = list.some(function (q) { return q.id === dq.id || q.text.trim() === dq.text.trim(); });
+          if (!exists) {
+            list.push(dq);
+            addedV6 = true;
+          }
+        });
+        localStorage.setItem(STORAGE_SEED_V6_KEY, '1');
+        if (addedV6) {
           localStorage.setItem(STORAGE_QUOTES_KEY, JSON.stringify(list));
         }
       }

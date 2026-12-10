@@ -129,73 +129,154 @@
       document.getElementById('scheduleContainer').innerHTML = html;
     }
 
-    function renderActualStudySessionsList(rawSessions) {
-      const sessions = (typeof mergeContinuousSessions === 'function')
-        ? mergeContinuousSessions(rawSessions)
-        : (Array.isArray(rawSessions) ? rawSessions : []);
+    function renderActualStudySessionsCards(dayGroups) {
       const container = document.getElementById('actualContainer');
       if (!container) return;
 
-      const sessionsToUse = (sessions && sessions.length > 0) ? sessions : getShadowSessionsForDay();
-      const isShadowMode = (!sessions || sessions.length === 0);
+      const days = (Array.isArray(dayGroups) && dayGroups.length > 0)
+        ? dayGroups
+        : [{
+            dateKey: 'today',
+            displayDate: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+            dayOfWeek: new Date().toLocaleDateString('en-US', { weekday: 'short' }),
+            isToday: true,
+            isShadow: true,
+            sessions: []
+          }];
 
-      sessionsToUse.sort((a, b) => a.start - b.start);
-      let totalHours = 0, totalBreakMinutes = 0;
-      let html = '<div style="font-size: 12px; line-height: 2;">';
-      sessionsToUse.forEach((sess, idx) => {
-        totalHours += sess.hrs;
-        const startHour = Math.floor(sess.start);
-        const startMin = Math.round((sess.start % 1) * 60);
-        const startTime = `${startHour.toString().padStart(2, '0')}:${startMin.toString().padStart(2, '0')}`;
-        const durationHours = Math.floor(sess.hrs);
-        const durationMin = Math.round((sess.hrs % 1) * 60);
-        const durationStr = durationHours > 0 ? `${durationHours}h ${durationMin}m` : `${durationMin}m`;
-        const badgeLabel = isShadowMode ? 'Shadow' : 'Study';
-        const badgeStyle = isShadowMode ? 'background: var(--text-tertiary); opacity: 0.85;' : 'background: var(--primary);';
+      const prevScrollLeft = container.scrollLeft || 0;
+      container.classList.add('sideways-scroll-strip', 'actual-days-strip');
 
-        html += `<div style="display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--input-bg); border-radius: 6px; ${isShadowMode ? 'border: 1px dashed var(--border-color);' : ''}">
-          <span style="font-weight: 600; color: var(--primary); min-width: 50px;">${startTime}</span>
-          <span style="${badgeStyle} color: white; padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 600;">${badgeLabel}</span>
-          <span style="color: var(--text-secondary); min-width: 70px;">${durationStr}</span>`;
-        if (idx < sessionsToUse.length - 1) {
-          const gap = sessionsToUse[idx + 1].start - (sess.start + sess.hrs);
-          if (gap > 0 && gap < 6) {
-            const gapMinutes = gap * 60;
-            const breakMin = Math.round(gapMinutes);
-            if (breakMin > 0) {
-              totalBreakMinutes += gapMinutes;
-              html += `<span style="color: var(--text-tertiary); margin: 0 4px;">→</span>
-                <span style="background: var(--warning); opacity: 0.75; color: white; padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 600;">Break</span>
-                <span style="color: var(--warning); font-weight: 600;">${breakMin}m</span>`;
+      const dayStats = [];
+      let panelsHtml = '';
+
+      days.forEach((day, dayIdx) => {
+        const sessions = (typeof mergeContinuousSessions === 'function')
+          ? mergeContinuousSessions(day.sessions || [])
+          : (Array.isArray(day.sessions) ? day.sessions : []);
+
+        const isShadowMode = (!sessions || sessions.length === 0);
+        const sessionsToUse = isShadowMode ? getShadowSessionsForDay() : [...sessions];
+        sessionsToUse.sort((a, b) => a.start - b.start);
+
+        let totalHours = 0, totalBreakMinutes = 0;
+        const dayTitle = day.isToday
+          ? `Today · ${day.displayDate}`
+          : `${day.displayDate}${day.dayOfWeek ? ' · ' + day.dayOfWeek : ''}`;
+
+        let rowsHtml = `<div class="actual-day-panel" data-day-idx="${dayIdx}">`;
+        rowsHtml += `<div class="actual-day-header"><span>${dayTitle}</span><span>${isShadowMode ? 'Preview' : `${sessionsToUse.length} sess`}</span></div>`;
+        rowsHtml += '<div style="font-size: 12px; line-height: 2;">';
+
+        sessionsToUse.forEach((sess, idx) => {
+          totalHours += sess.hrs;
+          const startHour = Math.floor(sess.start);
+          const startMin = Math.round((sess.start % 1) * 60);
+          const startTime = `${startHour.toString().padStart(2, '0')}:${startMin.toString().padStart(2, '0')}`;
+          const durationHours = Math.floor(sess.hrs);
+          const durationMin = Math.round((sess.hrs % 1) * 60);
+          const durationStr = durationHours > 0 ? `${durationHours}h ${durationMin}m` : `${durationMin}m`;
+          const badgeLabel = isShadowMode ? 'Shadow' : 'Study';
+          const badgeStyle = isShadowMode ? 'background: var(--text-tertiary); opacity: 0.85;' : 'background: var(--primary);';
+
+          rowsHtml += `<div style="display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--input-bg); border-radius: 6px; margin-bottom: 4px; ${isShadowMode ? 'border: 1px dashed var(--border-color);' : ''}">
+            <span style="font-weight: 600; color: var(--primary); min-width: 50px;">${startTime}</span>
+            <span style="${badgeStyle} color: white; padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 600;">${badgeLabel}</span>
+            <span style="color: var(--text-secondary); min-width: 70px;">${durationStr}</span>`;
+          if (idx < sessionsToUse.length - 1) {
+            const gap = sessionsToUse[idx + 1].start - (sess.start + sess.hrs);
+            if (gap > 0 && gap < 6) {
+              const gapMinutes = gap * 60;
+              const breakMin = Math.round(gapMinutes);
+              if (breakMin > 0) {
+                totalBreakMinutes += gapMinutes;
+                rowsHtml += `<span style="color: var(--text-tertiary); margin: 0 4px;">→</span>
+                  <span style="background: var(--warning); opacity: 0.75; color: white; padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 600;">Break</span>
+                  <span style="color: var(--warning); font-weight: 600;">${breakMin}m</span>`;
+              }
             }
           }
-        }
-        html += `</div>`;
+          rowsHtml += `</div>`;
+        });
+        rowsHtml += '</div></div>';
+        panelsHtml += rowsHtml;
+
+        dayStats.push({
+          totalLabel: formatHours(totalHours) + (isShadowMode ? ' (Shadow)' : ''),
+          countLabel: String(sessionsToUse.length),
+          breakLabel: Math.round(totalBreakMinutes) + 'm'
+        });
       });
-      html += '</div>';
-      container.innerHTML = html;
-      const totalEl = document.getElementById('actualTotalHours');
-      const countEl = document.getElementById('actualSessionCount');
-      const breakEl = document.getElementById('actualBreakTime');
-      if (totalEl) totalEl.innerText = formatHours(totalHours) + (isShadowMode ? ' (Shadow)' : '');
-      if (countEl) countEl.innerText = sessionsToUse.length;
-      if (breakEl) breakEl.innerText = Math.round(totalBreakMinutes) + 'm';
+
+      container.innerHTML = panelsHtml;
+
+      const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+      container.scrollLeft = Math.min(prevScrollLeft, maxScroll);
+
+      const updateFooterStatsForScroll = () => {
+        const panelW = Math.max(1, container.clientWidth);
+        const idx = Math.max(0, Math.min(dayStats.length - 1, Math.round((container.scrollLeft || 0) / panelW)));
+        const stats = dayStats[idx];
+        if (!stats) return;
+        const totalEl = document.getElementById('actualTotalHours');
+        const countEl = document.getElementById('actualSessionCount');
+        const breakEl = document.getElementById('actualBreakTime');
+        if (totalEl) totalEl.innerText = stats.totalLabel;
+        if (countEl) countEl.innerText = stats.countLabel;
+        if (breakEl) breakEl.innerText = stats.breakLabel;
+      };
+
+      if (typeof bindCardSidewaysScroll === 'function') {
+        bindCardSidewaysScroll(container, updateFooterStatsForScroll);
+      }
+
+      updateFooterStatsForScroll();
+    }
+
+    function renderActualStudySessionsList(rawSessions) {
+      if (typeof buildMultiDaySessionHistory === 'function') {
+        renderActualStudySessionsCards(buildMultiDaySessionHistory(rawSessions, null, null));
+      } else {
+        renderActualStudySessionsCards([{
+          dateKey: 'today',
+          displayDate: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+          dayOfWeek: new Date().toLocaleDateString('en-US', { weekday: 'short' }),
+          isToday: true,
+          sessions: Array.isArray(rawSessions) ? rawSessions : []
+        }]);
+      }
     }
 
     async function loadActualStudySessions() {
       const cachedWatch = (typeof getFromIndexedDB === 'function')
         ? await getFromIndexedDB('watchData').catch(() => null)
         : null;
-      if (Array.isArray(cachedWatch) && cachedWatch.length > 0) {
-        renderActualStudySessionsList(cachedWatch);
+      const cachedDaily = (typeof getFromIndexedDB === 'function')
+        ? await getFromIndexedDB('dailyData').catch(() => null)
+        : null;
+
+      if ((Array.isArray(cachedWatch) && cachedWatch.length > 0) || (Array.isArray(cachedDaily) && cachedDaily.length > 1)) {
+        if (typeof buildMultiDaySessionHistory === 'function') {
+          renderActualStudySessionsCards(buildMultiDaySessionHistory(cachedWatch || [], null, cachedDaily || []));
+        } else {
+          renderActualStudySessionsList(cachedWatch || []);
+        }
       }
-      fetchBackendJson('action=getWatchData').then(rawSessions => {
+
+      fetchBackendJson('action=getWatchData').then(async rawSessions => {
         if (Array.isArray(rawSessions) && typeof saveToIndexedDB === 'function') {
           saveToIndexedDB('watchData', rawSessions);
         }
-        renderActualStudySessionsList(rawSessions);
+        if (typeof fetchMultiDaySessionHistory === 'function') {
+          const dayGroups = await fetchMultiDaySessionHistory(rawSessions, cachedDaily);
+          renderActualStudySessionsCards(dayGroups);
+        } else {
+          renderActualStudySessionsList(rawSessions);
+        }
       }).catch(() => {
-        if (!Array.isArray(cachedWatch) || cachedWatch.length === 0) {
+        if (typeof buildMultiDaySessionHistory === 'function') {
+          renderActualStudySessionsCards(buildMultiDaySessionHistory(Array.isArray(cachedWatch) ? cachedWatch : [], null, cachedDaily || []));
+        } else if (!Array.isArray(cachedWatch) || cachedWatch.length === 0) {
           renderActualStudySessionsList([]);
         }
       });

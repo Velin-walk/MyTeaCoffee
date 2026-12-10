@@ -720,4 +720,218 @@ window.showTimelineTooltip = showTimelineTooltip;
 window.moveTimelineTooltip = moveTimelineTooltip;
 window.hideTimelineTooltip = hideTimelineTooltip;
 
+// ============= SHARED SIDEWAYS CARD SCROLL & MULTI-DAY SESSION HELPERS =============
+
+function bindCardSidewaysScroll(scrollEl, onScrollSync) {
+  if (!scrollEl) return;
+  scrollEl.classList.add('sideways-scroll-strip');
+
+  if (typeof onScrollSync === 'function') {
+    scrollEl._sidewaysScrollCallback = onScrollSync;
+    if (!scrollEl._sidewaysScrollBound) {
+      scrollEl._sidewaysScrollBound = true;
+      scrollEl.addEventListener('scroll', function () {
+        if (typeof scrollEl._sidewaysScrollCallback === 'function') {
+          scrollEl._sidewaysScrollCallback(scrollEl.scrollLeft);
+        }
+      }, { passive: true });
+    }
+  }
+
+  const cardEl = typeof scrollEl.closest === 'function' ? scrollEl.closest('.card') : null;
+  if (!cardEl) return;
+
+  cardEl._sidewaysScrollTarget = scrollEl;
+  if (!cardEl._sidewaysWheelBound) {
+    cardEl._sidewaysWheelBound = true;
+    cardEl.addEventListener('wheel', function (e) {
+      const targetEl = cardEl._sidewaysScrollTarget;
+      if (!targetEl) return;
+      const maxScroll = targetEl.scrollWidth - targetEl.clientWidth;
+      if (maxScroll <= 1) return;
+
+      let rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (rawDelta === 0) return;
+      if (e.deltaMode === 1) rawDelta *= 32;
+      else if (e.deltaMode === 2) rawDelta *= (targetEl.clientWidth || 300);
+
+      const prev = targetEl.scrollLeft;
+      const next = Math.max(0, Math.min(maxScroll, prev + rawDelta));
+      if (Math.abs(next - prev) >= 0.5) {
+        e.preventDefault();
+        targetEl.scrollLeft = next;
+      }
+    }, { passive: false });
+  }
+}
+
+function _toLocalIsoDateKey(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function buildMultiDaySessionHistory(todayRawWatch, forestRows, dailyDataFallback, maxDays = 90) {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayKey = _toLocalIsoDateKey(todayStart);
+  const dayMap = {};
+
+  function ensureDayEntry(dateKey, dateObj) {
+    if (!dayMap[dateKey]) {
+      dayMap[dateKey] = {
+        dateKey,
+        displayDate: dateObj.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+        dayOfWeek: dateObj.toLocaleDateString('en-US', { weekday: 'short' }),
+        isToday: dateKey === todayKey,
+        isShadow: false,
+        sessions: []
+      };
+    }
+    return dayMap[dateKey];
+  }
+
+  // 1. Today's live watch sessions
+  const todayEntry = ensureDayEntry(todayKey, todayStart);
+  if (Array.isArray(todayRawWatch)) {
+    todayRawWatch.forEach(s => {
+      if (s && typeof s.hrs === 'number' && s.hrs > 0 && typeof s.start === 'number') {
+        todayEntry.sessions.push({ start: s.start, hrs: s.hrs, plant: s.plant || '' });
+      }
+    });
+  }
+
+  // 2. Full backend forest history (has exact date, start, hrs)
+  if (Array.isArray(forestRows)) {
+    forestRows.forEach(row => {
+      if (!row || typeof row !== 'object' || !row.date || typeof row.hrs !== 'number' || row.hrs <= 0) return;
+      const parsed = typeof parseSessionDate === 'function' ? parseSessionDate(row.date) : new Date(row.date);
+      if (!parsed || isNaN(parsed.getTime())) return;
+      const isoKey = _toLocalIsoDateKey(parsed);
+      if (isoKey === todayKey && todayEntry.sessions.length > 0) return;
+      const entry = ensureDayEntry(isoKey, parsed);
+      entry.sessions.push({
+        start: typeof row.start === 'number' ? row.start : 9.0,
+        hrs: row.hrs,
+        plant: row.plant || ''
+      });
+    });
+  }
+
+  // 3. Fallback from dailyData (view=Daily) for any past date not yet populated
+  if (Array.isArray(dailyDataFallback) && dailyDataFallback.length > 1) {
+    for (let i = 1; i < dailyDataFallback.length; i++) {
+      const row = dailyDataFallback[i];
+      if (!row || !row[0] || row[0] === 'Error') continue;
+      const parsed = typeof parseSessionDate === 'function' ? parseSessionDate(row[0]) : new Date(row[0]);
+      if (!parsed || isNaN(parsed.getTime())) continue;
+      const isoKey = _toLocalIsoDateKey(parsed);
+      if (dayMap[isoKey] && dayMap[isoKey].sessions.length > 0) continue;
+
+      const parsedSessions = [];
+      let simStart = 9.0;
+      for (let j = 1; j < row.length; j += 3) {
+        const hrs = row[j];
+        if (typeof hrs === 'number' && hrs > 0) {
+          parsedSessions.push({ start: parseFloat(simStart.toFixed(2)), hrs: parseFloat(hrs.toFixed(4)) });
+          simStart = (simStart + hrs + 0.25) % 24;
+        }
+      }
+      if (parsedSessions.length > 0) {
+        const entry = ensureDayEntry(isoKey, parsed);
+        entry.sessions = parsedSessions;
+        entry._fromDaily = true;
+      }
+    }
+  }
+
+  // 4. Local nepalForestHistory fallback/enrichment
+  try {
+    const forestHistory = (typeof safeGetJsonStorage === 'function')
+      ? safeGetJsonStorage('nepalForestHistory', [], Array.isArray)
+      : (JSON.parse(localStorage.getItem('nepalForestHistory') || '[]') || []);
+    if (Array.isArray(forestHistory) && forestHistory.length > 0) {
+      const localByDay = {};
+      forestHistory.forEach(item => {
+        if (!item || !item.timestamp) return;
+        const d = new Date(item.timestamp);
+        if (isNaN(d.getTime())) return;
+        const isoKey = _toLocalIsoDateKey(d);
+        if (isoKey === todayKey && todayEntry.sessions.length > 0 && item.source === 'charts') return;
+        const mins = item.minutes || 25;
+        const hrs = parseFloat((mins / 60).toFixed(4));
+        const endH = d.getHours() + (d.getMinutes() / 60) + (d.getSeconds() / 3600);
+        const startH = Math.max(0, parseFloat((endH - hrs).toFixed(4)));
+        if (!localByDay[isoKey]) localByDay[isoKey] = { dateObj: d, sessions: [] };
+        localByDay[isoKey].sessions.push({ start: startH, hrs });
+      });
+      Object.keys(localByDay).forEach(isoKey => {
+        const existing = dayMap[isoKey];
+        if (!existing || existing.sessions.length === 0 || existing._fromDaily) {
+          const entry = ensureDayEntry(isoKey, localByDay[isoKey].dateObj);
+          entry.sessions = localByDay[isoKey].sessions;
+          delete entry._fromDaily;
+        }
+      });
+    }
+  } catch (e) {}
+
+  if (todayEntry.sessions.length === 0) {
+    todayEntry.isShadow = true;
+  }
+
+  // Sort keys newest -> oldest
+  const sortedKeys = Object.keys(dayMap).sort().reverse().slice(0, maxDays);
+  const result = sortedKeys.map(k => dayMap[k]);
+
+  // If no historical days exist yet, add 6 shadow past days so sideways scrolling works smoothly
+  if (result.length <= 1) {
+    for (let d = 1; d <= 6; d++) {
+      const pastDate = new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() - d);
+      const pastKey = _toLocalIsoDateKey(pastDate);
+      result.push({
+        dateKey: pastKey,
+        displayDate: pastDate.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+        dayOfWeek: pastDate.toLocaleDateString('en-US', { weekday: 'short' }),
+        isToday: false,
+        isShadow: true,
+        sessions: []
+      });
+    }
+  }
+
+  return result;
+}
+
+async function fetchMultiDaySessionHistory(todayRawWatch, cachedDailyData) {
+  let forestRows = null;
+  let dailyData = cachedDailyData || null;
+
+  try {
+    const candidate = await fetchBackendJson('action=getForestData');
+    if (Array.isArray(candidate) && (candidate.length === 0 || (candidate[0] && typeof candidate[0] === 'object' && !Array.isArray(candidate[0]) && typeof candidate[0].date === 'string'))) {
+      forestRows = candidate;
+    }
+  } catch (e) {}
+
+  if (!forestRows) {
+    if (!dailyData && typeof getFromIndexedDB === 'function') {
+      dailyData = await getFromIndexedDB('dailyData').catch(() => null);
+    }
+    if (!dailyData || !Array.isArray(dailyData) || dailyData.length <= 1) {
+      dailyData = await fetchBackendJson('view=Daily').catch(() => null);
+      if (Array.isArray(dailyData) && typeof saveToIndexedDB === 'function') {
+        saveToIndexedDB('dailyData', dailyData);
+      }
+    }
+  }
+
+  return buildMultiDaySessionHistory(todayRawWatch, forestRows, dailyData);
+}
+
+window.bindCardSidewaysScroll = bindCardSidewaysScroll;
+window.buildMultiDaySessionHistory = buildMultiDaySessionHistory;
+window.fetchMultiDaySessionHistory = fetchMultiDaySessionHistory;
+
 

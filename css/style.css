@@ -279,11 +279,131 @@
     }
 
     #scheduleContainer,
-    #actualContainer,
     #calendarContainer {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
+    }
+
+    #actualContainer {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      width: 100%;
+    }
+
+    .sideways-scroll-strip {
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      touch-action: pan-x pan-y;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      scroll-behavior: auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .sideways-scroll-strip::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+
+    .actual-days-strip {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+    }
+    .actual-day-panel {
+      flex: 0 0 100%;
+      width: 100%;
+      min-width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      box-sizing: border-box;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .actual-day-panel::-webkit-scrollbar {
+      display: none;
+    }
+    .actual-day-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 8px;
+      padding: 0 2px;
+    }
+
+    .daily-analytics-strip,
+    .weekly-analytics-strip {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      width: 100%;
+    }
+    .daily-day-panel,
+    .weekly-day-panel {
+      flex: 0 0 100%;
+      width: 100%;
+      min-width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+    }
+    .daily-panel-date,
+    .weekly-panel-date {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      padding: 0 4px 2px;
+      flex-shrink: 0;
+    }
+    .daily-panel-chart,
+    .weekly-panel-chart {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+    }
+
+    .active-hours-strip {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      width: 100%;
+    }
+    .active-hours-day-panel {
+      flex: 0 0 100%;
+      width: 100%;
+      min-width: 100%;
+      height: 100%;
+      position: relative;
+      box-sizing: border-box;
+    }
+    .active-hours-panel-date {
+      position: absolute;
+      top: 0;
+      right: 4px;
+      z-index: 2;
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      pointer-events: none;
+    }
+    .active-hours-panel-canvas {
+      width: 100%;
+      height: 100%;
     }
 
     #calendarContainer {
@@ -403,12 +523,23 @@
       min-height: 0;
       width: 100%;
       height: auto;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      display: block;
+      overflow: hidden;
+    }
+    .monthly-yaxis-svg {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 100%;
+      pointer-events: none;
+      z-index: 3;
+      background: var(--card-bg);
+    }
+    .monthly-scroll-viewport {
+      height: 100%;
+      position: relative;
     }
     .monthly-svg-chart {
-      width: 100%;
       height: 100%;
       display: block;
       overflow: visible;
@@ -633,12 +764,44 @@
       border-radius: 50%;
       pointer-events: none;
     }
-    #masterWatch {
+    #masterWatch,
+    .master-watch-svg {
       position: relative;
       z-index: 1;
       max-width: 100%;
       height: auto;
       overflow: visible;
+    }
+    .master-watch-container.chronometer-days-strip {
+      justify-content: flex-start;
+      align-items: stretch;
+      padding: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+    .chronometer-day-panel {
+      flex: 0 0 100%;
+      width: 100%;
+      min-width: 100%;
+      height: 100%;
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 12px 6px 18px;
+      box-sizing: border-box;
+    }
+    .chronometer-day-badge {
+      position: absolute;
+      top: 8px;
+      right: 12px;
+      z-index: 3;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      pointer-events: none;
     }
 
     .card.card-match-size {
