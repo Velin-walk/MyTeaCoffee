@@ -43,6 +43,8 @@
   ];
 
   var isLoaderOpen = false;
+  var shouldAnimatePanelOpen = false;
+  var pendingTriggerCenterX = null;
   var tickerId = null;
   var cachedQuotes = null;
   var cachedState = null;
@@ -283,8 +285,9 @@
     var listMarkup = quotes.length > 0
       ? quotes.map(function (q, idx) {
           var isCurr = idx === state.index;
+          var staggerIdx = Math.min(idx, 10);
           return (
-            '<div class="quote-list-item' + (isCurr ? ' is-active' : '') + '" onclick="window.selectGlobalQuote(' + idx + ')" title="Show this quote for 1 minute">' +
+            '<div class="quote-list-item' + (isCurr ? ' is-active' : '') + '" style="--stagger-i:' + staggerIdx + ';" onclick="window.selectGlobalQuote(' + idx + ')" title="Show this quote for 1 minute">' +
               '<span class="quote-list-text">&ldquo;' + escapeHtml(q.text) + '&rdquo;' +
                 (q.author ? ' <span style="color:var(--text-secondary);">— ' + escapeHtml(q.author) + '</span>' : '') +
               '</span>' +
@@ -315,7 +318,7 @@
           '</div>' +
         '</div>' +
         (isLoaderOpen
-          ? '<div class="quote-loader-panel" id="quoteLoaderPanel">' +
+          ? '<div class="quote-loader-panel' + (shouldAnimatePanelOpen ? ' is-entering' : '') + '" id="quoteLoaderPanel">' +
               '<div class="quote-loader-header">' +
                 '<h3 class="quote-loader-title">Quote Loader</h3>' +
                 '<span class="quote-loader-sub">One quote per line (optional: Quote &mdash; Author). Rotates every 1 minute across every page.</span>' +
@@ -335,6 +338,18 @@
           : '') +
       '</div>';
 
+    if (isLoaderOpen && shouldAnimatePanelOpen) {
+      var panelEl = document.getElementById('quoteLoaderPanel');
+      if (panelEl && pendingTriggerCenterX !== null && typeof panelEl.getBoundingClientRect === 'function') {
+        var panelRect = panelEl.getBoundingClientRect();
+        if (panelRect.width > 0) {
+          panelEl.style.setProperty('--menu-origin-x', Math.round(pendingTriggerCenterX - panelRect.left) + 'px');
+        }
+      }
+      shouldAnimatePanelOpen = false;
+      pendingTriggerCenterX = null;
+    }
+
     if (isLoaderOpen && preservedDraft) {
       var restoredInput = document.getElementById('quoteLoaderInput');
       if (restoredInput) restoredInput.value = preservedDraft;
@@ -342,7 +357,21 @@
   }
 
   root.toggleQuoteLoaderPanel = function () {
-    isLoaderOpen = !isLoaderOpen;
+    var opening = !isLoaderOpen;
+    if (opening) {
+      var btn = document.getElementById('btnToggleQuoteLoader');
+      if (btn && typeof btn.getBoundingClientRect === 'function') {
+        var r = btn.getBoundingClientRect();
+        pendingTriggerCenterX = r.left + r.width / 2;
+      } else {
+        pendingTriggerCenterX = null;
+      }
+      shouldAnimatePanelOpen = true;
+    } else {
+      shouldAnimatePanelOpen = false;
+      pendingTriggerCenterX = null;
+    }
+    isLoaderOpen = opening;
     renderQuoteUI();
     if (isLoaderOpen) {
       var input = document.getElementById('quoteLoaderInput');

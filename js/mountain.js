@@ -601,6 +601,7 @@
   function renderCampList(model, selectedIdx, meta) {
     const grid = document.getElementById('mountainCampList');
     if (!grid || !model) return;
+    const shouldStagger = !grid.dataset.staggerDone;
     const milestoneList = meta ? meta.milestones : [];
     const cycleElapsed = meta ? meta.cycleElapsed : 0;
     const isDescent = meta ? meta.isDescent : false;
@@ -657,7 +658,7 @@
       }
 
       return `
-        <button type="button" class="camp-stage-card ${cardStateClass} ${idx === selectedIdx ? 'is-selected' : ''}" data-camp-idx="${idx}">
+        <button type="button" class="camp-stage-card ${shouldStagger ? 'is-entering ' : ''}${cardStateClass} ${idx === selectedIdx ? 'is-selected' : ''}"${shouldStagger ? ` style="--stagger-i:${Math.min(idx, 10)};"` : ''} data-camp-idx="${idx}">
           <div class="camp-card-top">
             <span class="camp-card-name">${c.title}</span>
             <span class="camp-card-ele">${Math.round(c.eleM).toLocaleString()} m</span>
@@ -668,6 +669,9 @@
         </button>
       `;
     }).join('');
+    if (shouldStagger) {
+      grid.dataset.staggerDone = '1';
+    }
 
     grid.querySelectorAll('.camp-stage-card').forEach((card) => {
       card.addEventListener('click', () => {

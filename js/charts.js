@@ -557,7 +557,7 @@ function renderMultiDaySessionsTimeline(days) {
   ];
 
   let rowsHtml = '';
-  days.forEach(day => {
+  days.forEach((day, dayIdx) => {
     const isToday = (day.dateKey === todayKey);
     const sessions = (typeof mergeContinuousSessions === 'function')
       ? mergeContinuousSessions(day.sessions || [])
@@ -626,7 +626,7 @@ function renderMultiDaySessionsTimeline(days) {
       : `0h • 0 sess`;
 
     rowsHtml += `
-      <div class="timeline-day-row ${isToday ? 'is-today' : ''}">
+      <div class="timeline-day-row ${isToday ? 'is-today' : ''}" style="--stagger-i:${Math.min(dayIdx, 10)};">
         <div class="timeline-date-col">
           <div class="timeline-date-title">
             <span>${day.displayDate}</span>

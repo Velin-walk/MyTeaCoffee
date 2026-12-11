@@ -205,6 +205,11 @@ window.fetchBackendJson = fetchBackendJson;
       const modal = document.getElementById('gasModal');
       if (!modal) return;
       modal.style.display = 'flex';
+      if (typeof window.setMenuOriginFromTrigger === 'function') {
+        const panel = modal.querySelector('.pwa-modal-content');
+        const triggerBtn = document.getElementById('gasScriptBtn');
+        window.setMenuOriginFromTrigger(panel, triggerBtn);
+      }
       const urlInput = document.getElementById('customGasUrlInput');
       if (urlInput) {
         urlInput.value = getGasWebAppUrl();

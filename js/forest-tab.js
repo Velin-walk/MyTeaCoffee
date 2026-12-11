@@ -568,6 +568,11 @@ function openPlantsCatalogModal() {
   const modal = document.getElementById('nepalPlantsModal');
   if (modal) {
     modal.style.display = 'flex';
+    if (typeof window.setMenuOriginFromTrigger === 'function') {
+      const panel = modal.querySelector('.catalog-modal-window');
+      const triggerBtn = document.querySelector('.forest-change-plant-btn');
+      window.setMenuOriginFromTrigger(panel, triggerBtn);
+    }
     renderPlantsCatalog();
   }
 }
@@ -603,10 +608,11 @@ function renderPlantsCatalog() {
     return matchesCat && matchesSearch;
   });
 
-  listEl.innerHTML = filtered.map(plant => {
+  listEl.innerHTML = filtered.map((plant, idx) => {
     const isSelected = plant.id === selectedForestPlantId;
+    const staggerIdx = Math.min(idx, 10);
     return `
-      <div class="plant-catalog-card ${isSelected ? 'selected' : ''}" onclick="selectNepalPlant(${plant.id})">
+      <div class="plant-catalog-card ${isSelected ? 'selected' : ''}" style="--stagger-i:${staggerIdx};" onclick="selectNepalPlant(${plant.id})">
         <div class="catalog-card-icon">${getBotanicalIconSvg(plant)}</div>
         <div class="catalog-card-details">
           <div style="display:flex; justify-content:space-between; align-items:center;">

@@ -2,7 +2,7 @@
 
 let _chartTopRoundClipSeq = 0;
 
-function applyTopRoundedColumnBars(chart, containerEl, animDuration = 600) {
+function applyTopRoundedColumnBars(chart, containerEl, animDuration = 260) {
   if (!chart || !containerEl || typeof google === 'undefined' || !google.visualization) return;
   let applied = false;
   let fallbackTimer = null;
@@ -184,7 +184,7 @@ function renderActiveHoursCards(dayGroups) {
     const { chartData, barCount } = _buildActiveHoursChartDataForDay(sessions, isShadowActive, fromH, toH, themeColors);
     const dataTable = google.visualization.arrayToDataTable(chartData);
     const chart = new google.visualization.ColumnChart(canvasEl);
-    applyTopRoundedColumnBars(chart, canvasEl, 500);
+    applyTopRoundedColumnBars(chart, canvasEl, 260);
     chart.draw(dataTable, {
       legend: 'none',
       backgroundColor: 'transparent',
@@ -192,7 +192,7 @@ function renderActiveHoursCards(dayGroups) {
       bar: { groupWidth: barCount > 8 ? '55%' : '70%' },
       vAxis: { textPosition: 'none', gridlines: { color: 'rgba(0,0,0,0.04)' }, baselineColor: 'transparent' },
       hAxis: { textStyle: { fontSize: 8, color: themeColors.text }, slantedText: barCount > 6, slantedTextAngle: 30, showTextEvery: barCount > 10 ? 2 : 1, gridlines: { color: 'transparent' } },
-      animation: { startup: true, duration: 400, easing: 'out' }
+      animation: { startup: true, duration: 260, easing: 'out' }
     });
   }
 
@@ -423,10 +423,10 @@ async function loadActiveHoursChart() {
           vAxis: { gridlines: { color: 'transparent' }, baselineColor: themeColors.primary, viewWindow: { min: 0, max: globalMax > 0 ? (globalMax * 1.15) : 1 }, textPosition: 'none' },
           hAxis: { textStyle: { fontSize: 8, color: themeColors.primary }, baselineColor: 'transparent', gridlines: { color: 'transparent' } },
           annotations: { alwaysOutside: true, textStyle: { fontSize: 10, bold: true, color: themeColors.primary }, stem: { color: 'transparent', length: 0 } },
-          animation: { startup: true, duration: 500, easing: 'out' }
+          animation: { startup: true, duration: 260, easing: 'out' }
         };
         const chart = new google.visualization.ColumnChart(chartEl);
-        applyTopRoundedColumnBars(chart, chartEl, 500);
+        applyTopRoundedColumnBars(chart, chartEl, 260);
         chart.draw(chartData, options);
       };
 
@@ -664,10 +664,10 @@ async function loadActiveHoursChart() {
             textStyle: { fontSize: 10, bold: true, color: themeColors.primary },
             stem: { color: 'transparent', length: 0 }
           },
-          animation: { startup: true, duration: 500, easing: 'out' }
+          animation: { startup: true, duration: 260, easing: 'out' }
         };
         const chart = new google.visualization.ColumnChart(chartEl);
-        applyTopRoundedColumnBars(chart, chartEl, 500);
+        applyTopRoundedColumnBars(chart, chartEl, 260);
         chart.draw(chartData, options);
       };
 

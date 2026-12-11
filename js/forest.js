@@ -743,6 +743,11 @@
       const modal = document.getElementById('catalogModal');
       if (modal) {
         modal.style.display = 'flex';
+        if (typeof window.setMenuOriginFromTrigger === 'function') {
+          const panel = modal.querySelector('.catalog-modal-box');
+          const triggerBtn = document.querySelector('.plant-picker-bar');
+          window.setMenuOriginFromTrigger(panel, triggerBtn);
+        }
         renderCatalogList();
       }
     }
@@ -791,10 +796,11 @@
       });
 
       const activePlantId = (typeof getCurrentPlant === 'function' && getCurrentPlant()?.id) || selectedPlantId;
-      container.innerHTML = list.map(plant => {
+      container.innerHTML = list.map((plant, idx) => {
         const isSel = plant.id === activePlantId;
+        const staggerIdx = Math.min(idx, 10);
         return `
-          <div class="catalog-card-item ${isSel ? 'selected' : ''}" onclick="pickPlant(${plant.id})">
+          <div class="catalog-card-item ${isSel ? 'selected' : ''}" style="--stagger-i:${staggerIdx};" onclick="pickPlant(${plant.id})">
             <div class="catalog-icon">${getBotanicalIconSvg(plant)}</div>
             <div class="catalog-meta">
               <div class="catalog-meta-top">

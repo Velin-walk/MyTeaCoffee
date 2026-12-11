@@ -6,6 +6,29 @@ function isRunningStandalone() {
          (window.navigator && window.navigator.standalone === true);
 }
 
+function setMenuOriginFromTrigger(panelEl, triggerEl) {
+  if (!panelEl || typeof panelEl.getBoundingClientRect !== 'function') return;
+  let trig = triggerEl;
+  if (!trig || typeof trig.getBoundingClientRect !== 'function') {
+    trig = (typeof document !== 'undefined' && document.activeElement && typeof document.activeElement.getBoundingClientRect === 'function')
+      ? document.activeElement
+      : null;
+  }
+  if (!trig || (typeof document !== 'undefined' && trig === document.body)) {
+    panelEl.style.removeProperty('--menu-origin-x');
+    panelEl.style.removeProperty('--menu-origin-y');
+    return;
+  }
+  const tRect = trig.getBoundingClientRect();
+  const pRect = panelEl.getBoundingClientRect();
+  if ((!tRect.width && !tRect.height) || (!pRect.width && !pRect.height)) return;
+  const tx = tRect.left + tRect.width / 2;
+  const ty = tRect.top + tRect.height / 2;
+  panelEl.style.setProperty('--menu-origin-x', Math.round(tx - pRect.left) + 'px');
+  panelEl.style.setProperty('--menu-origin-y', Math.round(ty - pRect.top) + 'px');
+}
+window.setMenuOriginFromTrigger = setMenuOriginFromTrigger;
+
 function updateInstallButtonVisibility() {
   const btn = document.getElementById('pwaInstallBtn');
   if (!btn) return;
@@ -67,7 +90,12 @@ function handlePWAInstallClick() {
       </div>
     `;
   }
-  if (modal) modal.style.display = 'flex';
+  if (modal) {
+    modal.style.display = 'flex';
+    const panel = modal.querySelector('.pwa-modal-content');
+    const triggerBtn = document.getElementById('pwaInstallBtn');
+    setMenuOriginFromTrigger(panel, triggerBtn);
+  }
 }
 
 function closePWAModal(e) {

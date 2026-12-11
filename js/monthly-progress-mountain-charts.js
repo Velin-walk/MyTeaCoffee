@@ -396,7 +396,7 @@
           pointSize: 5, lineWidth: 2.5, curveType: 'function', colors: dayColors,
           vAxis: { title: 'Hours per Session', titleTextStyle: { fontSize: 11, italic: false, bold: true, color: themeColors.primary }, gridlines: { color: 'rgba(0,0,0,0.05)' }, minorGridlines: { color: 'transparent' }, textStyle: { fontSize: 10, color: themeColors.text }, baselineColor: 'transparent' },
           hAxis: { title: 'Session Number', titleTextStyle: { fontSize: 11, italic: false, bold: true, color: themeColors.primary }, textStyle: { fontSize: 10, color: themeColors.primary }, gridlines: { color: 'transparent' }, baselineColor: 'transparent' },
-          animation: { startup: true, duration: 800, easing: 'out' }
+          animation: { startup: true, duration: 280, easing: 'out' }
         };
         const chart = new google.visualization.LineChart(el);
         chart.draw(dataTable, options);
