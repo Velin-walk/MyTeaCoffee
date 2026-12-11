@@ -539,7 +539,7 @@ async function loadActiveHoursChart() {
         let isShadowWeek = false;
 
         const daysList = [];
-        for (let d = 6; d >= 0; d--) {
+        for (let d = 0; d < 7; d++) {
           const dt = new Date(weekEnd.getFullYear(), weekEnd.getMonth(), weekEnd.getDate() - d);
           const dateLabel = dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
           const isoKey = toIsoKey(dt);

@@ -71,7 +71,7 @@
 
       if (allRows.length === 0) {
         const now = new Date();
-        for (let d = 59; d >= 0; d--) {
+        for (let d = 0; d < 60; d++) {
           const dt = new Date(now);
           dt.setDate(now.getDate() - d);
           const dateStr = dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
@@ -80,7 +80,8 @@
           if (shadowHours > globalMax) globalMax = shadowHours;
         }
       } else {
-        allRows.forEach((row) => {
+        for (let i = allRows.length - 1; i >= 0; i--) {
+          const row = allRows[i];
           const dateStr = row[0];
           let dailyTotal = 0;
           for (let j = 1; j < row.length; j += 3) {
@@ -93,11 +94,11 @@
             entries.push({ date: dateStr, hours: dailyTotal, actualHours: dailyTotal, isShadow: false });
             if (dailyTotal > globalMax) globalMax = dailyTotal;
           }
-        });
+        }
       }
 
-      // Compute 30-day summary KPIs from recent entries (fallback to shadow preview if none logged)
-      const kpiEntries = entries.slice(-30);
+      // Compute 30-day summary KPIs from recent entries (newest are at the start)
+      const kpiEntries = entries.slice(0, 30);
       const loggedEntries = kpiEntries.filter(e => !e.isShadow);
       const useReal = loggedEntries.length > 0;
       const statSource = useReal ? loggedEntries : kpiEntries;
@@ -182,21 +183,21 @@
         const goalY = yFor(6).toFixed(2);
         goalLineHtml = `
           <line x1="0" y1="${goalY}" x2="${innerSvgW - innerPadRight}" y2="${goalY}" stroke="${successColor}" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.55" />
-          <text x="${innerSvgW - innerPadRight}" y="${(parseFloat(goalY) - 4).toFixed(2)}" text-anchor="end" font-size="8.5" font-weight="700" fill="${successColor}" opacity="0.85">6h goal</text>`;
+          <text x="4" y="${(parseFloat(goalY) - 4).toFixed(2)}" text-anchor="start" font-size="8.5" font-weight="700" fill="${successColor}" opacity="0.85">6h goal</text>`;
       }
 
-      // X-axis date ticks spaced cleanly from newest backwards so labels never overlap
+      // X-axis date ticks spaced cleanly from newest (left) onward so labels never overlap
       let xAxisHtml = '';
       if (pts.length > 0) {
         const tickIndices = [];
-        let lastTickX = Infinity;
-        for (let i = pts.length - 1; i >= 0; i--) {
-          if (i === pts.length - 1 || (lastTickX - pts[i].x) >= 68) {
+        let lastTickX = -Infinity;
+        for (let i = 0; i < pts.length; i++) {
+          if (i === 0 || (pts[i].x - lastTickX) >= 68) {
             tickIndices.push(i);
             lastTickX = pts[i].x;
           }
         }
-        tickIndices.reverse().forEach(idx => {
+        tickIndices.forEach(idx => {
           const p = pts[idx];
           const anchor = idx === 0 ? 'start' : (idx === pts.length - 1 ? 'end' : 'middle');
           xAxisHtml += `<text x="${p.x.toFixed(2)}" y="${(boxH - 6).toFixed(2)}" text-anchor="${anchor}" font-size="9.5" font-weight="600" fill="var(--text-secondary)">${p.date}</text>`;
@@ -300,16 +301,15 @@
 
       if (scrollViewport) {
         const maxScroll = Math.max(0, scrollViewport.scrollWidth - scrollViewport.clientWidth);
-        const distFromRight = typeof containerEl._monthlyScrollFromRight === 'number'
-          ? containerEl._monthlyScrollFromRight
+        const prevScrollLeft = typeof containerEl._monthlyScrollLeft === 'number'
+          ? containerEl._monthlyScrollLeft
           : 0;
-        scrollViewport.scrollLeft = Math.max(0, maxScroll - distFromRight);
+        scrollViewport.scrollLeft = Math.min(prevScrollLeft, maxScroll);
 
         if (typeof bindCardSidewaysScroll === 'function') {
           bindCardSidewaysScroll(scrollViewport, (sl) => {
             clearHover();
-            const currentMax = Math.max(0, scrollViewport.scrollWidth - scrollViewport.clientWidth);
-            containerEl._monthlyScrollFromRight = Math.max(0, currentMax - sl);
+            containerEl._monthlyScrollLeft = Math.max(0, sl);
           });
         }
       }
