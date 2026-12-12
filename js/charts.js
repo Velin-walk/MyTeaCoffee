@@ -722,20 +722,190 @@ window.hideTimelineTooltip = hideTimelineTooltip;
 
 // ============= SHARED SIDEWAYS CARD SCROLL & MULTI-DAY SESSION HELPERS =============
 
-function bindCardSidewaysScroll(scrollEl, onScrollSync) {
+function bindCardSidewaysScroll(scrollEl, onScrollSync, options = {}) {
   if (!scrollEl) return;
   scrollEl.classList.add('sideways-scroll-strip');
 
+  scrollEl._sidewaysScrollOptions = options || {};
+
   if (typeof onScrollSync === 'function') {
     scrollEl._sidewaysScrollCallback = onScrollSync;
-    if (!scrollEl._sidewaysScrollBound) {
-      scrollEl._sidewaysScrollBound = true;
-      scrollEl.addEventListener('scroll', function () {
-        if (typeof scrollEl._sidewaysScrollCallback === 'function') {
-          scrollEl._sidewaysScrollCallback(scrollEl.scrollLeft);
-        }
-      }, { passive: true });
+  }
+
+  const getScrollState = (el) => {
+    if (!el._sidewaysSnapState) {
+      el._sidewaysSnapState = {
+        animating: false,
+        rafId: null,
+        targetIdx: 0,
+        lastWheelTime: 0,
+        lastDir: 0,
+        accum: 0,
+        peakSpeed: 0,
+        trackpadCooldownUntil: 0,
+        isTouching: false,
+        idleTimer: null
+      };
     }
+    return el._sidewaysSnapState;
+  };
+
+  const getSnapMetrics = (el) => {
+    const opts = el._sidewaysScrollOptions || {};
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    let step = Math.max(1, el.clientWidth || 1);
+    if (opts.stepMode === 'step' && typeof opts.getStepPx === 'function') {
+      const customStep = opts.getStepPx();
+      if (typeof customStep === 'number' && customStep > 1) {
+        step = customStep;
+      }
+    }
+    const childCount = opts.stepMode !== 'step' && el.children ? el.children.length : 0;
+    const maxIdx = maxScroll <= 1
+      ? 0
+      : (opts.stepMode === 'step'
+          ? Math.max(0, Math.ceil((maxScroll - 1) / step))
+          : (childCount > 0 ? childCount - 1 : Math.max(0, Math.round(maxScroll / step))));
+    return { step, maxScroll, maxIdx, opts };
+  };
+
+  const snapXForIdx = (el, idx, metrics) => {
+    const clampedIdx = Math.max(0, Math.min(metrics.maxIdx, idx));
+    if (metrics.opts.stepMode !== 'step' && el.children && el.children[clampedIdx] && typeof el.children[clampedIdx].offsetLeft === 'number') {
+      return Math.min(metrics.maxScroll, Math.max(0, el.children[clampedIdx].offsetLeft));
+    }
+    return Math.min(metrics.maxScroll, Math.max(0, Math.round(clampedIdx * metrics.step)));
+  };
+
+  const setJsScrollingFlag = (el, active) => {
+    const opts = el._sidewaysScrollOptions || {};
+    const method = active ? 'add' : 'remove';
+    el.classList[method]('is-js-scrolling');
+    if (opts.syncEl && opts.syncEl.classList) {
+      opts.syncEl.classList[method]('is-js-scrolling');
+    }
+  };
+
+  const animateToSnapIdx = (el, targetIdx, durationMs = 230) => {
+    const st = getScrollState(el);
+    const metrics = getSnapMetrics(el);
+    const clampedIdx = Math.max(0, Math.min(metrics.maxIdx, targetIdx));
+    const destX = snapXForIdx(el, clampedIdx, metrics);
+    const startX = el.scrollLeft || 0;
+
+    if (st.rafId) {
+      cancelAnimationFrame(st.rafId);
+      st.rafId = null;
+    }
+
+    st.targetIdx = clampedIdx;
+    const finishSnap = () => {
+      st.rafId = null;
+      if (Math.abs((el.scrollLeft || 0) - destX) >= 0.5) {
+        el.scrollLeft = destX;
+      }
+      st.justSnappedUntil = performance.now() + 350;
+      st.animating = false;
+      requestAnimationFrame(() => {
+        if (!st.animating) setJsScrollingFlag(el, false);
+      });
+    };
+
+    if (Math.abs(destX - startX) < 1) {
+      finishSnap();
+      return;
+    }
+
+    const reducedMotion = typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || durationMs <= 0) {
+      finishSnap();
+      return;
+    }
+
+    st.animating = true;
+    setJsScrollingFlag(el, true);
+    const startTime = performance.now();
+
+    const stepFrame = (now) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.scrollLeft = startX + (destX - startX) * eased;
+      if (t < 1) {
+        st.rafId = requestAnimationFrame(stepFrame);
+      } else {
+        finishSnap();
+      }
+    };
+    st.rafId = requestAnimationFrame(stepFrame);
+  };
+
+  const scheduleIdleSnap = (el, delayMs = 150) => {
+    const st = getScrollState(el);
+    const metrics = getSnapMetrics(el);
+    // Panel strips already use CSS scroll-snap-type: x mandatory for touch gestures;
+    // running JS idle snap on them can oscillate on subpixel DPR rounding.
+    if (metrics.opts.stepMode !== 'step') return;
+
+    if (st.idleTimer) clearTimeout(st.idleTimer);
+    st.idleTimer = setTimeout(() => {
+      st.idleTimer = null;
+      if (st.isTouching || st.animating) return;
+      if (performance.now() < (st.justSnappedUntil || 0)) return;
+      const m = getSnapMetrics(el);
+      if (m.maxScroll <= 1) return;
+      const sl = el.scrollLeft || 0;
+      const nearestIdx = Math.max(0, Math.min(m.maxIdx, Math.round(sl / m.step)));
+      const nearestX = snapXForIdx(el, nearestIdx, m);
+      st.targetIdx = nearestIdx;
+      if (Math.abs(sl - nearestX) > 2.5) {
+        animateToSnapIdx(el, nearestIdx, 190);
+      }
+    }, delayMs);
+  };
+
+  if (!scrollEl._sidewaysScrollBound) {
+    scrollEl._sidewaysScrollBound = true;
+
+    scrollEl.addEventListener('scroll', function () {
+      if (typeof scrollEl._sidewaysScrollCallback === 'function') {
+        scrollEl._sidewaysScrollCallback(scrollEl.scrollLeft);
+      }
+      const st = getScrollState(scrollEl);
+      if (!st.animating && !st.isTouching && performance.now() >= (st.justSnappedUntil || 0)) {
+        scheduleIdleSnap(scrollEl, 150);
+      }
+    }, { passive: true });
+
+    scrollEl.addEventListener('touchstart', function () {
+      const st = getScrollState(scrollEl);
+      st.isTouching = true;
+      st.justSnappedUntil = 0;
+      if (st.idleTimer) {
+        clearTimeout(st.idleTimer);
+        st.idleTimer = null;
+      }
+      if (st.rafId) {
+        cancelAnimationFrame(st.rafId);
+        st.rafId = null;
+        st.animating = false;
+        setJsScrollingFlag(scrollEl, false);
+      }
+    }, { passive: true });
+
+    scrollEl.addEventListener('touchend', function () {
+      const st = getScrollState(scrollEl);
+      st.isTouching = false;
+      scheduleIdleSnap(scrollEl, 130);
+    }, { passive: true });
+
+    scrollEl.addEventListener('touchcancel', function () {
+      const st = getScrollState(scrollEl);
+      st.isTouching = false;
+      scheduleIdleSnap(scrollEl, 130);
+    }, { passive: true });
   }
 
   const cardEl = typeof scrollEl.closest === 'function' ? scrollEl.closest('.card') : null;
@@ -747,20 +917,86 @@ function bindCardSidewaysScroll(scrollEl, onScrollSync) {
     cardEl.addEventListener('wheel', function (e) {
       const targetEl = cardEl._sidewaysScrollTarget;
       if (!targetEl) return;
-      const maxScroll = targetEl.scrollWidth - targetEl.clientWidth;
-      if (maxScroll <= 1) return;
+
+      const metrics = getSnapMetrics(targetEl);
+      if (metrics.maxScroll <= 1 || metrics.maxIdx <= 0) return;
 
       let rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       if (rawDelta === 0) return;
       if (e.deltaMode === 1) rawDelta *= 32;
       else if (e.deltaMode === 2) rawDelta *= (targetEl.clientWidth || 300);
 
-      const prev = targetEl.scrollLeft;
-      const next = Math.max(0, Math.min(maxScroll, prev + rawDelta));
-      if (Math.abs(next - prev) >= 0.5) {
-        e.preventDefault();
-        targetEl.scrollLeft = next;
+      const st = getScrollState(targetEl);
+      const dir = rawDelta > 0 ? 1 : -1;
+      const baseIdx = st.animating
+        ? st.targetIdx
+        : Math.max(0, Math.min(metrics.maxIdx, Math.round((targetEl.scrollLeft || 0) / metrics.step)));
+
+      // Let page scroll naturally when already at the chart's start/end boundary
+      if ((baseIdx <= 0 && dir < 0) || (baseIdx >= metrics.maxIdx && dir > 0)) {
+        return;
       }
+
+      e.preventDefault();
+      if (st.idleTimer) {
+        clearTimeout(st.idleTimer);
+        st.idleTimer = null;
+      }
+
+      const now = performance.now();
+      const dt = Math.max(8, now - (st.lastWheelTime || 0));
+      st.lastWheelTime = now;
+
+      if (dir !== st.lastDir || dt > 220) {
+        st.accum = 0;
+        st.peakSpeed = 0;
+        st.lastDir = dir;
+      }
+
+      const absDelta = Math.abs(rawDelta);
+      const instSpeed = absDelta / Math.min(240, dt); // px per ms
+      const maxJump = metrics.opts.stepMode === 'step' ? 8 : 6;
+      let steps = 0;
+
+      if (absDelta >= 32) {
+        // Discrete mouse wheel tick or fast flick impulse
+        if (dt > 130) {
+          steps = absDelta >= 220
+            ? Math.min(maxJump, Math.max(2, Math.round(absDelta / 130)))
+            : 1;
+        } else {
+          steps = instSpeed >= 2.2
+            ? Math.min(maxJump, Math.max(2, Math.round(instSpeed * 0.95)))
+            : 1;
+        }
+        st.accum = 0;
+      } else {
+        // Continuous trackpad stream: slow swipe = 1 step, fast flick = multiple steps
+        if (now < st.trackpadCooldownUntil && instSpeed < 1.2) {
+          return;
+        }
+        st.accum += rawDelta;
+        st.peakSpeed = Math.max(st.peakSpeed, instSpeed);
+
+        if (Math.abs(st.accum) >= 18) {
+          if (st.peakSpeed >= 1.35) {
+            steps = Math.min(maxJump, Math.max(2, Math.round(st.peakSpeed * 1.4)));
+            st.accum = 0;
+            st.trackpadCooldownUntil = now + 95;
+          } else {
+            steps = 1;
+            st.accum = 0;
+            st.peakSpeed = 0;
+            st.trackpadCooldownUntil = now + 260;
+          }
+        }
+      }
+
+      if (steps <= 0) return;
+
+      const nextIdx = Math.max(0, Math.min(metrics.maxIdx, baseIdx + dir * steps));
+      const animDuration = steps > 1 ? 260 : 215;
+      animateToSnapIdx(targetEl, nextIdx, animDuration);
     }, { passive: false });
   }
 }

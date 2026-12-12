@@ -329,10 +329,15 @@
       height: 0;
     }
 
+    .sideways-scroll-strip.is-js-scrolling {
+      scroll-snap-type: none !important;
+    }
+
     .actual-days-strip {
       display: flex;
       flex-direction: row;
       align-items: stretch;
+      scroll-snap-type: x mandatory;
     }
     .actual-day-panel {
       flex: 0 0 100%;
@@ -342,6 +347,8 @@
       overflow-y: auto;
       overflow-x: hidden;
       box-sizing: border-box;
+      scroll-snap-align: start;
+      scroll-snap-stop: normal;
       scrollbar-width: none;
       -ms-overflow-style: none;
     }
@@ -367,6 +374,7 @@
       flex-direction: row;
       align-items: stretch;
       width: 100%;
+      scroll-snap-type: x mandatory;
     }
     .daily-day-panel,
     .weekly-day-panel {
@@ -377,6 +385,8 @@
       display: flex;
       flex-direction: column;
       box-sizing: border-box;
+      scroll-snap-align: start;
+      scroll-snap-stop: normal;
     }
     .daily-panel-date,
     .weekly-panel-date {
@@ -401,6 +411,7 @@
       flex-direction: row;
       align-items: stretch;
       width: 100%;
+      scroll-snap-type: x mandatory;
     }
     .active-hours-day-panel {
       flex: 0 0 100%;
@@ -409,6 +420,8 @@
       height: 100%;
       position: relative;
       box-sizing: border-box;
+      scroll-snap-align: start;
+      scroll-snap-stop: normal;
     }
     .active-hours-panel-date {
       position: absolute;
@@ -798,6 +811,7 @@
       padding: 0;
       overflow-x: auto;
       overflow-y: hidden;
+      scroll-snap-type: x mandatory;
     }
     .chronometer-day-panel {
       flex: 0 0 100%;
@@ -810,6 +824,8 @@
       align-items: center;
       padding: 12px 6px 18px;
       box-sizing: border-box;
+      scroll-snap-align: start;
+      scroll-snap-stop: normal;
     }
     .chronometer-day-badge {
       position: absolute;

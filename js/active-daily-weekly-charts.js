@@ -232,31 +232,38 @@ function renderActiveHoursCards(dayGroups) {
   pmEl.scrollLeft = clampedScroll;
 
   amEl._activeHoursRedraw = drawVisibleActiveHoursPanels;
-  let _syncingScroll = false;
+  let _syncSource = null;
+  let _syncRaf = null;
+  const syncPairedScroll = (fromEl, toEl) => {
+    if (_syncSource && _syncSource !== fromEl) return;
+    const targetX = fromEl.scrollLeft;
+    if (Math.abs((toEl.scrollLeft || 0) - targetX) >= 1) {
+      _syncSource = fromEl;
+      toEl.scrollLeft = targetX;
+      if (_syncRaf) cancelAnimationFrame(_syncRaf);
+      _syncRaf = requestAnimationFrame(() => {
+        _syncSource = null;
+        _syncRaf = null;
+      });
+    }
+    if (typeof amEl._activeHoursRedraw === 'function') amEl._activeHoursRedraw();
+  };
 
   if (!amEl._activeHoursScrollBound) {
     amEl._activeHoursScrollBound = true;
     amEl.addEventListener('scroll', function () {
-      if (_syncingScroll) return;
-      _syncingScroll = true;
-      pmEl.scrollLeft = amEl.scrollLeft;
-      _syncingScroll = false;
-      if (typeof amEl._activeHoursRedraw === 'function') amEl._activeHoursRedraw();
+      syncPairedScroll(amEl, pmEl);
     }, { passive: true });
   }
   if (!pmEl._activeHoursScrollBound) {
     pmEl._activeHoursScrollBound = true;
     pmEl.addEventListener('scroll', function () {
-      if (_syncingScroll) return;
-      _syncingScroll = true;
-      amEl.scrollLeft = pmEl.scrollLeft;
-      _syncingScroll = false;
-      if (typeof amEl._activeHoursRedraw === 'function') amEl._activeHoursRedraw();
+      syncPairedScroll(pmEl, amEl);
     }, { passive: true });
   }
 
   if (typeof bindCardSidewaysScroll === 'function') {
-    bindCardSidewaysScroll(amEl);
+    bindCardSidewaysScroll(amEl, null, { syncEl: pmEl });
   }
 
   amEl._activeHoursLastW = amEl.clientWidth || 0;

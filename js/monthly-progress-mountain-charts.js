@@ -337,12 +337,16 @@
         const prevScrollLeft = typeof containerEl._monthlyScrollLeft === 'number'
           ? containerEl._monthlyScrollLeft
           : 0;
-        scrollViewport.scrollLeft = Math.min(prevScrollLeft, maxScroll);
+        const snappedRestore = Math.min(maxScroll, Math.max(0, Math.round(prevScrollLeft / stepPx) * stepPx));
+        scrollViewport.scrollLeft = snappedRestore;
 
         if (typeof bindCardSidewaysScroll === 'function') {
           bindCardSidewaysScroll(scrollViewport, (sl) => {
             clearHover();
             containerEl._monthlyScrollLeft = Math.max(0, sl);
+          }, {
+            stepMode: 'step',
+            getStepPx: () => stepPx
           });
         }
       }
