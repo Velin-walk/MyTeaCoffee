@@ -165,7 +165,12 @@
 
       const primaryColor = themeColors.primary || '#3b82f6';
       const successColor = themeColors.success || '#22c55e';
+      const chartPrimary = primaryColor.toLowerCase() === '#4285f4' ? '#2563eb' : primaryColor;
+      const chartGoal = successColor.toLowerCase() === '#34a853' ? '#16a34a' : successColor;
       const gradId = `monthlyAreaGrad_${chartDivId}`;
+      const goalGradId = `monthlyGoalAreaGrad_${chartDivId}`;
+      const aboveGoalClipId = `monthlyAboveGoalClip_${chartDivId}`;
+      const belowGoalClipId = `monthlyBelowGoalClip_${chartDivId}`;
 
       // Horizontal gridlines in scrollable plot & fixed Y-axis labels
       let yAxisHtml = '';
@@ -179,11 +184,13 @@
 
       // 6h daily goal reference line
       let goalLineHtml = '';
+      let goalYNum = null;
       if (6 <= yMax) {
-        const goalY = yFor(6).toFixed(2);
+        goalYNum = yFor(6);
+        const goalY = goalYNum.toFixed(2);
         goalLineHtml = `
-          <line x1="0" y1="${goalY}" x2="${innerSvgW - innerPadRight}" y2="${goalY}" stroke="${successColor}" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.55" />
-          <text x="4" y="${(parseFloat(goalY) - 4).toFixed(2)}" text-anchor="start" font-size="8.5" font-weight="700" fill="${successColor}" opacity="0.85">6h goal</text>`;
+          <line x1="0" y1="${goalY}" x2="${innerSvgW - innerPadRight}" y2="${goalY}" stroke="${chartGoal}" stroke-width="1.35" stroke-dasharray="4 4" opacity="0.8" />
+          <text x="4" y="${(goalYNum - 4).toFixed(2)}" text-anchor="start" font-size="8.5" font-weight="700" fill="${chartGoal}" opacity="0.95">6h goal</text>`;
       }
 
       // X-axis date ticks spaced cleanly from newest (left) onward so labels never overlap
@@ -210,7 +217,7 @@
       let hitsHtml = '';
       const hasRealAny = entries.some(e => !e.isShadow);
       pts.forEach((p, idx) => {
-        const dotColor = p.isShadow ? 'var(--text-tertiary)' : (p.hours >= 6 ? successColor : primaryColor);
+        const dotColor = p.isShadow ? 'var(--text-tertiary)' : (p.hours >= 6 ? chartGoal : chartPrimary);
         const dotOpacity = p.isShadow ? '0.45' : '1';
         const baseR = p.isPeak ? 4.2 : (p.hours >= 6 ? 3.8 : 2.9);
         const ringHtml = p.isPeak
@@ -225,6 +232,32 @@
         hitsHtml += `<rect class="monthly-dot-hit" data-idx="${idx}" x="${hitX.toFixed(2)}" y="${padTop}" width="${Math.max(8, hitRight - hitX).toFixed(2)}" height="${plotH}" fill="transparent" />`;
       });
 
+      const goalClipDefsHtml = goalYNum !== null ? `
+              <linearGradient id="${goalGradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="${chartGoal}" stop-opacity="0.42" />
+                <stop offset="100%" stop-color="${chartGoal}" stop-opacity="0.22" />
+              </linearGradient>
+              <clipPath id="${aboveGoalClipId}">
+                <rect x="0" y="0" width="${innerSvgW}" height="${goalYNum.toFixed(2)}" />
+              </clipPath>
+              <clipPath id="${belowGoalClipId}">
+                <rect x="0" y="${goalYNum.toFixed(2)}" width="${innerSvgW}" height="${Math.max(0, boxH - goalYNum).toFixed(2)}" />
+              </clipPath>` : '';
+
+      const areaFillHtml = areaPath
+        ? (goalYNum !== null
+            ? `<path class="monthly-curve-area" d="${areaPath}" fill="url(#${gradId})" clip-path="url(#${belowGoalClipId})" />
+               <path class="monthly-curve-area" d="${areaPath}" fill="url(#${goalGradId})" clip-path="url(#${aboveGoalClipId})" />`
+            : `<path class="monthly-curve-area" d="${areaPath}" fill="url(#${gradId})" />`)
+        : '';
+
+      const lineStrokeHtml = linePath
+        ? (goalYNum !== null
+            ? `<path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${chartPrimary}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="${hasRealAny ? 1 : 0.65}" clip-path="url(#${belowGoalClipId})" />
+               <path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${chartGoal}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="${hasRealAny ? 1 : 0.65}" clip-path="url(#${aboveGoalClipId})" />`
+            : `<path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${chartPrimary}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="${hasRealAny ? 1 : 0.65}" />`)
+        : '';
+
       containerEl.innerHTML = `
         <svg class="monthly-yaxis-svg" width="${padLeft}" height="${boxH}" viewBox="0 0 ${padLeft} ${boxH}" aria-hidden="true">
           ${yAxisHtml}
@@ -233,15 +266,15 @@
           <svg class="monthly-svg-chart" width="${innerSvgW}" height="${boxH}" viewBox="0 0 ${innerSvgW} ${boxH}" style="width: ${innerSvgW}px; min-width: ${innerSvgW}px;" role="img" aria-label="Monthly study analytics chart">
             <defs>
               <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="${primaryColor}" stop-opacity="0.24" />
-                <stop offset="75%" stop-color="${primaryColor}" stop-opacity="0.06" />
-                <stop offset="100%" stop-color="${primaryColor}" stop-opacity="0.0" />
-              </linearGradient>
+                <stop offset="0%" stop-color="${chartPrimary}" stop-opacity="0.18" />
+                <stop offset="75%" stop-color="${chartPrimary}" stop-opacity="0.05" />
+                <stop offset="100%" stop-color="${chartPrimary}" stop-opacity="0.0" />
+              </linearGradient>${goalClipDefsHtml}
             </defs>
             ${gridHtml}
             ${goalLineHtml}
-            ${areaPath ? `<path class="monthly-curve-area" d="${areaPath}" fill="url(#${gradId})" />` : ''}
-            ${linePath ? `<path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${primaryColor}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="${hasRealAny ? 1 : 0.65}" />` : ''}
+            ${areaFillHtml}
+            ${lineStrokeHtml}
             <line class="monthly-hover-guide" x1="0" y1="${padTop}" x2="0" y2="${baselineY}" stroke="var(--text-tertiary)" stroke-width="1" stroke-dasharray="2 3" opacity="0" />
             ${dotsHtml}
             ${xAxisHtml}
