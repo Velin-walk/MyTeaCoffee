@@ -567,6 +567,14 @@
       z-index: 3;
       background: var(--card-bg);
     }
+    .monthly-tiers-svg {
+      position: absolute;
+      right: 4px;
+      top: 0;
+      height: 100%;
+      pointer-events: none;
+      z-index: 3;
+    }
     .monthly-scroll-viewport {
       height: 100%;
       position: relative;

@@ -140,8 +140,9 @@
       const innerSvgW = innerPadLeft + plotW + innerPadRight;
       const plotH = Math.max(80, boxH - padTop - padBottom);
 
-      const yStep = globalMax <= 4 ? 1 : (globalMax <= 10 ? 2 : Math.ceil(globalMax / 4));
-      const yMax = Math.max(yStep * 3, Math.ceil((globalMax * 1.12) / yStep) * yStep);
+      const baseStep = globalMax <= 12 ? 2 : Math.ceil(globalMax / 6);
+      const yStep = Math.max(2, baseStep);
+      const yMax = Math.max(12, Math.ceil((globalMax * 1.12) / yStep) * yStep);
 
       const yFor = (val) => padTop + plotH - (Math.max(0, val) / yMax) * plotH;
       const xFor = (idx) => entries.length <= 1
@@ -163,14 +164,20 @@
         ? `${linePath} L ${pts[pts.length - 1].x.toFixed(2)} ${baselineY.toFixed(2)} L ${pts[0].x.toFixed(2)} ${baselineY.toFixed(2)} Z`
         : '';
 
-      const primaryColor = themeColors.primary || '#3b82f6';
-      const successColor = themeColors.success || '#22c55e';
-      const chartPrimary = primaryColor.toLowerCase() === '#4285f4' ? '#2563eb' : primaryColor;
-      const chartGoal = successColor.toLowerCase() === '#34a853' ? '#16a34a' : successColor;
-      const gradId = `monthlyAreaGrad_${chartDivId}`;
-      const goalGradId = `monthlyGoalAreaGrad_${chartDivId}`;
-      const aboveGoalClipId = `monthlyAboveGoalClip_${chartDivId}`;
-      const belowGoalClipId = `monthlyBelowGoalClip_${chartDivId}`;
+      const tiers = [
+        { key: 'consistent', label: 'Consistent', color: '#eab308', textColor: '#ca8a04', minH: 0, maxH: 4, labelH: 3, topOpacity: 0.26, botOpacity: 0.03, strokeW: 1.7 },
+        { key: 'driven', label: 'Driven', color: '#2563eb', textColor: '#2563eb', minH: 4, maxH: 6, labelH: 5, topOpacity: 0.28, botOpacity: 0.12, strokeW: 1.75 },
+        { key: 'goal', label: 'Goal', color: '#16a34a', textColor: '#16a34a', minH: 6, maxH: 8, labelH: 7, topOpacity: 0.34, botOpacity: 0.16, strokeW: 1.85 },
+        { key: 'focused', label: 'Focused', color: '#6b7280', textColor: '#6b7280', minH: 8, maxH: 10, labelH: 9, topOpacity: 0.28, botOpacity: 0.14, strokeW: 1.85 },
+        { key: 'devil', label: 'Devil', color: '#f97316', textColor: '#f97316', minH: 10, maxH: yMax, labelH: 11, topOpacity: 0.38, botOpacity: 0.20, strokeW: 2.0 }
+      ];
+      const getTierForHours = (hrs) => {
+        if (hrs <= 4) return tiers[0];
+        if (hrs <= 6) return tiers[1];
+        if (hrs <= 8) return tiers[2];
+        if (hrs <= 10) return tiers[3];
+        return tiers[4];
+      };
 
       // Horizontal gridlines in scrollable plot & fixed Y-axis labels
       let yAxisHtml = '';
@@ -182,16 +189,17 @@
         yAxisHtml += `<text x="${padLeft - 6}" y="${(parseFloat(gy) + 3).toFixed(2)}" text-anchor="end" font-size="9.5" font-weight="600" fill="var(--text-tertiary)" style="font-variant-numeric: tabular-nums;">${v}h</text>`;
       }
 
-      // 6h daily goal reference line
-      let goalLineHtml = '';
-      let goalYNum = null;
-      if (6 <= yMax) {
-        goalYNum = yFor(6);
-        const goalY = goalYNum.toFixed(2);
-        goalLineHtml = `
-          <line x1="0" y1="${goalY}" x2="${innerSvgW - innerPadRight}" y2="${goalY}" stroke="${chartGoal}" stroke-width="1.35" stroke-dasharray="4 4" opacity="0.8" />
-          <text x="4" y="${(goalYNum - 4).toFixed(2)}" text-anchor="start" font-size="8.5" font-weight="700" fill="${chartGoal}" opacity="0.95">6h goal</text>`;
-      }
+      // Tier boundary horizontal lines & fixed right-side tier labels
+      let tierLinesHtml = '';
+      let tierLabelsHtml = '';
+      tiers.forEach((tier) => {
+        if (tier.key !== 'devil' && tier.maxH <= yMax) {
+          const ly = yFor(tier.maxH).toFixed(2);
+          tierLinesHtml += `<line x1="0" y1="${ly}" x2="${innerSvgW - innerPadRight}" y2="${ly}" stroke="${tier.color}" stroke-width="1.25" stroke-dasharray="4 4" opacity="0.72" />`;
+        }
+        const labelY = Math.max(padTop + 9, yFor(tier.labelH) + 3);
+        tierLabelsHtml += `<text x="64" y="${labelY.toFixed(2)}" text-anchor="end" font-size="9" font-weight="700" fill="${tier.textColor}" stroke="var(--card-bg)" stroke-width="3" paint-order="stroke" opacity="0.95">${tier.label}</text>`;
+      });
 
       // X-axis date ticks spaced cleanly from newest (left) onward so labels never overlap
       let xAxisHtml = '';
@@ -217,7 +225,8 @@
       let hitsHtml = '';
       const hasRealAny = entries.some(e => !e.isShadow);
       pts.forEach((p, idx) => {
-        const dotColor = p.isShadow ? 'var(--text-tertiary)' : (p.hours >= 6 ? chartGoal : chartPrimary);
+        const tier = getTierForHours(p.hours);
+        const dotColor = p.isShadow ? 'var(--text-tertiary)' : tier.color;
         const dotOpacity = p.isShadow ? '0.45' : '1';
         const baseR = p.isPeak ? 4.2 : (p.hours >= 6 ? 3.8 : 2.9);
         const ringHtml = p.isPeak
@@ -232,47 +241,48 @@
         hitsHtml += `<rect class="monthly-dot-hit" data-idx="${idx}" x="${hitX.toFixed(2)}" y="${padTop}" width="${Math.max(8, hitRight - hitX).toFixed(2)}" height="${plotH}" fill="transparent" />`;
       });
 
-      const goalClipDefsHtml = goalYNum !== null ? `
-              <linearGradient id="${goalGradId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="${chartGoal}" stop-opacity="0.42" />
-                <stop offset="100%" stop-color="${chartGoal}" stop-opacity="0.22" />
+      let tierDefsHtml = '';
+      let areaFillHtml = '';
+      let lineStrokeHtml = '';
+      const lineOpacity = hasRealAny ? 1 : 0.65;
+
+      tiers.forEach((tier) => {
+        const tGradId = `monthlyTierGrad_${tier.key}_${chartDivId}`;
+        const tClipId = `monthlyTierClip_${tier.key}_${chartDivId}`;
+        const clipTop = tier.key === 'devil' ? 0 : yFor(tier.maxH);
+        const clipBot = tier.key === 'consistent' ? boxH : yFor(tier.minH);
+        const clipH = Math.max(0, clipBot - clipTop);
+
+        tierDefsHtml += `
+              <linearGradient id="${tGradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="${tier.color}" stop-opacity="${tier.topOpacity}" />
+                <stop offset="100%" stop-color="${tier.color}" stop-opacity="${tier.botOpacity}" />
               </linearGradient>
-              <clipPath id="${aboveGoalClipId}">
-                <rect x="0" y="0" width="${innerSvgW}" height="${goalYNum.toFixed(2)}" />
-              </clipPath>
-              <clipPath id="${belowGoalClipId}">
-                <rect x="0" y="${goalYNum.toFixed(2)}" width="${innerSvgW}" height="${Math.max(0, boxH - goalYNum).toFixed(2)}" />
-              </clipPath>` : '';
+              <clipPath id="${tClipId}">
+                <rect x="0" y="${clipTop.toFixed(2)}" width="${innerSvgW}" height="${clipH.toFixed(2)}" />
+              </clipPath>`;
 
-      const areaFillHtml = areaPath
-        ? (goalYNum !== null
-            ? `<path class="monthly-curve-area" d="${areaPath}" fill="url(#${gradId})" clip-path="url(#${belowGoalClipId})" />
-               <path class="monthly-curve-area" d="${areaPath}" fill="url(#${goalGradId})" clip-path="url(#${aboveGoalClipId})" />`
-            : `<path class="monthly-curve-area" d="${areaPath}" fill="url(#${gradId})" />`)
-        : '';
-
-      const lineStrokeHtml = linePath
-        ? (goalYNum !== null
-            ? `<path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${chartPrimary}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="${hasRealAny ? 1 : 0.65}" clip-path="url(#${belowGoalClipId})" />
-               <path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${chartGoal}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="${hasRealAny ? 1 : 0.65}" clip-path="url(#${aboveGoalClipId})" />`
-            : `<path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${chartPrimary}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="${hasRealAny ? 1 : 0.65}" />`)
-        : '';
+        if (areaPath && clipH > 0) {
+          areaFillHtml += `<path class="monthly-curve-area" d="${areaPath}" fill="url(#${tGradId})" clip-path="url(#${tClipId})" />`;
+        }
+        if (linePath && clipH > 0) {
+          lineStrokeHtml += `<path class="monthly-curve-line" d="${linePath}" fill="none" stroke="${tier.color}" stroke-width="${tier.strokeW}" stroke-linecap="round" stroke-linejoin="round" opacity="${lineOpacity}" clip-path="url(#${tClipId})" />`;
+        }
+      });
 
       containerEl.innerHTML = `
         <svg class="monthly-yaxis-svg" width="${padLeft}" height="${boxH}" viewBox="0 0 ${padLeft} ${boxH}" aria-hidden="true">
           ${yAxisHtml}
         </svg>
+        <svg class="monthly-tiers-svg" width="68" height="${boxH}" viewBox="0 0 68 ${boxH}" aria-hidden="true">
+          ${tierLabelsHtml}
+        </svg>
         <div class="monthly-scroll-viewport sideways-scroll-strip" style="margin-left: ${padLeft}px; width: calc(100% - ${padLeft}px);">
           <svg class="monthly-svg-chart" width="${innerSvgW}" height="${boxH}" viewBox="0 0 ${innerSvgW} ${boxH}" style="width: ${innerSvgW}px; min-width: ${innerSvgW}px;" role="img" aria-label="Monthly study analytics chart">
-            <defs>
-              <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="${chartPrimary}" stop-opacity="0.18" />
-                <stop offset="75%" stop-color="${chartPrimary}" stop-opacity="0.05" />
-                <stop offset="100%" stop-color="${chartPrimary}" stop-opacity="0.0" />
-              </linearGradient>${goalClipDefsHtml}
+            <defs>${tierDefsHtml}
             </defs>
             ${gridHtml}
-            ${goalLineHtml}
+            ${tierLinesHtml}
             ${areaFillHtml}
             ${lineStrokeHtml}
             <line class="monthly-hover-guide" x1="0" y1="${padTop}" x2="0" y2="${baselineY}" stroke="var(--text-tertiary)" stroke-width="1" stroke-dasharray="2 3" opacity="0" />
