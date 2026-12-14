@@ -165,11 +165,11 @@
         : '';
 
       const tiers = [
-        { key: 'consistent', label: 'Consistent', color: '#eab308', textColor: '#ca8a04', minH: 0, maxH: 4, labelH: 3, topOpacity: 0.26, botOpacity: 0.03, strokeW: 1.7 },
-        { key: 'driven', label: 'Driven', color: '#2563eb', textColor: '#2563eb', minH: 4, maxH: 6, labelH: 5, topOpacity: 0.28, botOpacity: 0.12, strokeW: 1.75 },
-        { key: 'goal', label: 'Goal', color: '#16a34a', textColor: '#16a34a', minH: 6, maxH: 8, labelH: 7, topOpacity: 0.34, botOpacity: 0.16, strokeW: 1.85 },
-        { key: 'focused', label: 'Focused', color: '#6b7280', textColor: '#6b7280', minH: 8, maxH: 10, labelH: 9, topOpacity: 0.28, botOpacity: 0.14, strokeW: 1.85 },
-        { key: 'devil', label: 'Devil', color: '#f97316', textColor: '#f97316', minH: 10, maxH: yMax, labelH: 11, topOpacity: 0.38, botOpacity: 0.20, strokeW: 2.0 }
+        { key: 'consistent', label: 'Consistent', color: '#eab308', textColor: '#ca8a04', minH: 0, maxH: 4, labelH: 3, topOpacity: 0.26, botOpacity: 0.03, strokeW: 1.1 },
+        { key: 'driven', label: 'Driven', color: '#2563eb', textColor: '#2563eb', minH: 4, maxH: 6, labelH: 5, topOpacity: 0.28, botOpacity: 0.12, strokeW: 1.15 },
+        { key: 'goal', label: 'Goal', color: '#16a34a', textColor: '#16a34a', minH: 6, maxH: 8, labelH: 7, topOpacity: 0.34, botOpacity: 0.16, strokeW: 1.2 },
+        { key: 'focused', label: 'Focused', color: '#6b7280', textColor: '#6b7280', minH: 8, maxH: 10, labelH: 9, topOpacity: 0.28, botOpacity: 0.14, strokeW: 1.2 },
+        { key: 'devil', label: 'Devil', color: '#f97316', textColor: '#f97316', minH: 10, maxH: yMax, labelH: 11, topOpacity: 0.38, botOpacity: 0.20, strokeW: 1.3 }
       ];
       const getTierForHours = (hrs) => {
         if (hrs <= 4) return tiers[0];
@@ -195,7 +195,7 @@
       tiers.forEach((tier) => {
         if (tier.key !== 'devil' && tier.maxH <= yMax) {
           const ly = yFor(tier.maxH).toFixed(2);
-          tierLinesHtml += `<line x1="0" y1="${ly}" x2="${innerSvgW - innerPadRight}" y2="${ly}" stroke="${tier.color}" stroke-width="1.25" stroke-dasharray="4 4" opacity="0.72" />`;
+          tierLinesHtml += `<line x1="0" y1="${ly}" x2="${innerSvgW - innerPadRight}" y2="${ly}" stroke="${tier.color}" stroke-width="0.9" stroke-dasharray="4 4" opacity="0.72" />`;
         }
         const labelY = Math.max(padTop + 9, yFor(tier.labelH) + 3);
         tierLabelsHtml += `<text x="64" y="${labelY.toFixed(2)}" text-anchor="end" font-size="9" font-weight="700" fill="${tier.textColor}" stroke="var(--card-bg)" stroke-width="3" paint-order="stroke" opacity="0.95">${tier.label}</text>`;
@@ -228,13 +228,13 @@
         const tier = getTierForHours(p.hours);
         const dotColor = p.isShadow ? 'var(--text-tertiary)' : tier.color;
         const dotOpacity = p.isShadow ? '0.45' : '1';
-        const baseR = p.isPeak ? 4.2 : (p.hours >= 6 ? 3.8 : 2.9);
+        const baseR = p.isPeak ? 2.8 : (p.hours >= 6 ? 2.4 : 1.9);
         const ringHtml = p.isPeak
-          ? `<circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="8" fill="${dotColor}" opacity="0.16" pointer-events="none" />`
+          ? `<circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="5.5" fill="${dotColor}" opacity="0.16" pointer-events="none" />`
           : '';
         dotsHtml += `
           ${ringHtml}
-          <circle class="monthly-dot" data-idx="${idx}" data-base-r="${baseR}" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${baseR}" fill="${dotColor}" fill-opacity="${dotOpacity}" stroke="var(--card-bg)" stroke-width="1.8" />`;
+          <circle class="monthly-dot" data-idx="${idx}" data-base-r="${baseR}" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${baseR}" fill="${dotColor}" fill-opacity="${dotOpacity}" stroke="var(--card-bg)" stroke-width="1.2" />`;
 
         const hitX = Math.max(0, p.x - sliceHalf);
         const hitRight = Math.min(innerSvgW, p.x + sliceHalf);
@@ -303,7 +303,7 @@
 
       const clearHover = () => {
         if (activeIdx >= 0 && dots[activeIdx]) {
-          dots[activeIdx].setAttribute('r', dots[activeIdx].dataset.baseR || '3');
+          dots[activeIdx].setAttribute('r', dots[activeIdx].dataset.baseR || '2');
         }
         activeIdx = -1;
         if (guideEl) guideEl.setAttribute('opacity', '0');
@@ -314,10 +314,10 @@
         const p = pts[idx];
         if (!p || !svgEl || !tooltipEl) return;
         if (activeIdx >= 0 && activeIdx !== idx && dots[activeIdx]) {
-          dots[activeIdx].setAttribute('r', dots[activeIdx].dataset.baseR || '3');
+          dots[activeIdx].setAttribute('r', dots[activeIdx].dataset.baseR || '2');
         }
         activeIdx = idx;
-        if (dots[idx]) dots[idx].setAttribute('r', '5.5');
+        if (dots[idx]) dots[idx].setAttribute('r', '4');
         if (guideEl) {
           guideEl.setAttribute('x1', p.x.toFixed(2));
           guideEl.setAttribute('x2', p.x.toFixed(2));
