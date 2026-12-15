@@ -26,7 +26,8 @@
     'curcuma-aromatica',
     'monstera',
     'blue-phalaenopsis-orchid',
-    'vibrant-phalaenopsis-orchid'
+    'vibrant-phalaenopsis-orchid',
+    'black-hellebore'
   ];
 
   // Build canonical NEPAL_PLANTS array
@@ -174,10 +175,17 @@
     'phalaenopsis x hybrida': 'vibrant-phalaenopsis-orchid',
     'phalaenopsis hybrida': 'vibrant-phalaenopsis-orchid',
     'रङ्गीन सुनाखरी': 'vibrant-phalaenopsis-orchid',
-    'रंगीन सुनाखरी': 'vibrant-phalaenopsis-orchid'
+    'रंगीन सुनाखरी': 'vibrant-phalaenopsis-orchid',
+    'black-hellebore': 'black-hellebore',
+    'black hellebore': 'black-hellebore',
+    'helleborus niger': 'black-hellebore',
+    'hellebore': 'black-hellebore',
+    'christmas rose': 'black-hellebore',
+    'कालो हेलेबोर': 'black-hellebore'
   };
 
   const ID_TO_SLUG = {
+    49: 'black-hellebore',
     48: 'vibrant-phalaenopsis-orchid',
     47: 'blue-phalaenopsis-orchid',
     46: 'monstera',
@@ -235,6 +243,9 @@
       }
       if (normalized.indexOf('phalaenopsis') !== -1 || normalized.indexOf('blue orchid') !== -1 || normalized.indexOf('moth orchid') !== -1 || normalized.indexOf('नीलो सुनाखरी') !== -1 || normalized.indexOf('नीलो सुनखरी') !== -1) {
         return 'blue-phalaenopsis-orchid';
+      }
+      if (normalized.indexOf('hellebore') !== -1 || normalized.indexOf('helleborus') !== -1 || normalized.indexOf('christmas rose') !== -1 || normalized.indexOf('कालो हेलेबोर') !== -1) {
+        return 'black-hellebore';
       }
 
       // Tokenize on separators so short words like 'बर' or 'sal' never match inside unrelated plant names
