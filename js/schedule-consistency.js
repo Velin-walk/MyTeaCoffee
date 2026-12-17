@@ -1,20 +1,32 @@
-// ============= SCHEDULE, STUDY ACTUAL, WEEKLY TIMELINE & CONSISTENCY CARDS =============
+// ============= DAILY STUDY (SCHEDULE VS ACTUAL), WEEKLY TIMELINE & CONSISTENCY CARDS =============
+
+    const _dailyStudyState = {
+      dayGroups: [],
+      selectedDayIdx: 0,
+      activeTab: 'compare',
+      goalData: null,
+      goalLoaded: false,
+      liveRefreshTimer: null
+    };
 
     function setDefaultEndTime() {
-      const now = new Date();
-      const endTime = new Date(now.getTime() + 8 * 60 * 60 * 1000);
-      const hours = String(endTime.getHours()).padStart(2, '0');
-      const minutes = String(endTime.getMinutes()).padStart(2, '0');
-      document.getElementById('endTimeInput').value = `${hours}:${minutes}`;
+      const el = document.getElementById('endTimeInput');
+      if (el && !el.value) {
+        const now = new Date();
+        const endTime = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+        const hours = String(endTime.getHours()).padStart(2, '0');
+        const minutes = String(endTime.getMinutes()).padStart(2, '0');
+        el.value = `${hours}:${minutes}`;
+      }
       generateSchedule();
     }
 
     function recommendSessions(hoursRemaining) {
       let sessionCount, studyDuration, breakDuration;
-      if (hoursRemaining < 1) { sessionCount = 1; studyDuration = hoursRemaining; breakDuration = 0; } 
-      else if (hoursRemaining < 2) { sessionCount = 2; studyDuration = hoursRemaining / 2; breakDuration = 0.25; } 
-      else if (hoursRemaining < 4) { sessionCount = 3; studyDuration = hoursRemaining / 3; breakDuration = (hoursRemaining < 3) ? 0.25 : 0.33; } 
-      else if (hoursRemaining < 6) { sessionCount = 4; studyDuration = hoursRemaining / 4; breakDuration = 0.33; } 
+      if (hoursRemaining < 1) { sessionCount = 1; studyDuration = hoursRemaining; breakDuration = 0; }
+      else if (hoursRemaining < 2) { sessionCount = 2; studyDuration = hoursRemaining / 2; breakDuration = 0.25; }
+      else if (hoursRemaining < 4) { sessionCount = 3; studyDuration = hoursRemaining / 3; breakDuration = (hoursRemaining < 3) ? 0.25 : 0.33; }
+      else if (hoursRemaining < 6) { sessionCount = 4; studyDuration = hoursRemaining / 4; breakDuration = 0.33; }
       else { sessionCount = 5; studyDuration = hoursRemaining / 5; breakDuration = 0.42; }
       return { sessionCount, studyDuration, breakDuration };
     }
@@ -42,324 +54,597 @@
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     }
 
-    function generateSchedule() {
-      const endTimeInput = document.getElementById('endTimeInput').value;
-      if (!endTimeInput) {
-        document.getElementById('scheduleContainer').innerHTML = '<div class="study-ledger-empty">Set an end time to generate schedule</div>';
-        return;
-      }
-      fetchBackendJson('action=getGoalData').then(data => {
-        const inputGoal = parseFloat(document.getElementById('goalInput')?.value);
-        const dailyGoal = (data && Number(data.goal) > 0) ? Number(data.goal) : ((inputGoal > 0) ? inputGoal : 4);
-        const currentStudied = Math.max(0, Number(data && data.current) || 0);
-        const hoursRemaining = Math.max(0, dailyGoal - currentStudied);
-        const now = new Date();
-        const [endHour, endMin] = endTimeInput.split(':').map(Number);
-        let endTime = new Date(now);
-        endTime.setHours(endHour, endMin, 0);
-        if (endTime < now) endTime.setDate(endTime.getDate() + 1);
-        const timeAvailableMs = endTime - now;
-        const timeAvailableHours = timeAvailableMs / (1000 * 60 * 60);
-        const recommendation = recommendSessions(hoursRemaining);
-        let { sessionCount, studyDuration } = recommendation;
-        let breakDuration = recommendation.breakDuration;
-        if (hoursRemaining <= 0.01) {
-          sessionCount = 0;
-          studyDuration = 0;
-          breakDuration = 0;
-        }
-        const totalTimeWithBreaks = sessionCount > 0
-          ? (studyDuration * sessionCount) + (breakDuration * (sessionCount - 1))
-          : 0;
-        const totalTimeWithoutBreaks = studyDuration * sessionCount;
-        let isFeasible = true, breaksRemoved = false, finalEndTime = new Date(endTime);
-        if (sessionCount > 0 && totalTimeWithBreaks > timeAvailableHours) {
-          if (totalTimeWithoutBreaks <= timeAvailableHours) { breakDuration = 0; breaksRemoved = true; } 
-          else {
-            const additionalTimeNeeded = totalTimeWithoutBreaks - timeAvailableHours;
-            finalEndTime = new Date(endTime.getTime() + (additionalTimeNeeded * 60 * 60 * 1000));
-            breakDuration = 0; breaksRemoved = true;
-          }
-        }
-        const schedule = [];
-        let currentTime = new Date(now);
-        for (let i = 0; i < sessionCount; i++) {
-          schedule.push({ type: 'study', start: new Date(currentTime), duration: studyDuration, label: `Study ${i + 1}` });
-          const studyMins = Math.round(studyDuration * 60);
-          currentTime = new Date(currentTime.getTime() + studyMins * 60 * 1000);
-          if (i < sessionCount - 1 && breakDuration > 0) {
-            schedule.push({ type: 'break', start: new Date(currentTime), duration: breakDuration, label: `Break` });
-            const breakMins = Math.round(breakDuration * 60);
-            currentTime = new Date(currentTime.getTime() + breakMins * 60 * 1000);
-          }
-        }
-        const scheduleEndsAt = new Date(currentTime);
-        const bufferMs = finalEndTime - scheduleEndsAt;
-        const bufferMinutes = Math.round(bufferMs / (1000 * 60));
-        const isTight = bufferMinutes < 30;
-        const endTimeExtended = finalEndTime > endTime;
-        renderSchedule(schedule, hoursRemaining, sessionCount, studyDuration, breakDuration, isFeasible, isTight, bufferMinutes, now, finalEndTime, breaksRemoved, endTimeExtended, dailyGoal, currentStudied);
-      }).catch(() => {
-        document.getElementById('scheduleContainer').innerHTML = '<div class="study-ledger-empty is-error">Error loading goal data</div>';
-      });
+    function _getDefaultTodayGroup() {
+      const now = new Date();
+      return {
+        dateKey: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+        displayDate: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+        dayOfWeek: now.toLocaleDateString('en-US', { weekday: 'short' }),
+        isToday: true,
+        isShadow: false,
+        sessions: []
+      };
     }
 
-    function renderSchedule(schedule, hoursRemaining, sessionCount, studyDuration, breakDuration, isFeasible, isTight, bufferMinutes, startTime, endTime, breaksRemoved, endTimeExtended, dailyGoalArg, currentStudiedArg) {
-      const inputGoal = parseFloat(document.getElementById('goalInput')?.value);
-      const dailyGoal = (Number(dailyGoalArg) > 0) ? Number(dailyGoalArg) : ((inputGoal > 0) ? inputGoal : 4);
-      const currentStudied = Math.max(0, Number(currentStudiedArg) || Math.max(0, dailyGoal - hoursRemaining));
-      const pctComplete = Math.max(0, Math.min(100, Math.round((currentStudied / dailyGoal) * 100)));
+    function _normalizeDailyStudyGroups(dayGroups) {
+      if (!Array.isArray(dayGroups) || dayGroups.length === 0) {
+        return [_getDefaultTodayGroup()];
+      }
+      const realDays = dayGroups.filter(d => d && (d.isToday || (Array.isArray(d.sessions) && d.sessions.length > 0)));
+      if (realDays.length === 0) return [_getDefaultTodayGroup()];
+      if (!realDays.some(d => d.isToday)) {
+        realDays.unshift(_getDefaultTodayGroup());
+      }
+      return realDays;
+    }
+
+    function _getLiveStudySessionForToday() {
+      const running = (typeof isForestRunning !== 'undefined' && isForestRunning) || (typeof openStartTime !== 'undefined' && openStartTime);
+      if (!running) return null;
+      const startMs = (typeof openStartTime !== 'undefined' && openStartTime)
+        ? Number(openStartTime)
+        : ((typeof forestSessionStartTime !== 'undefined' && forestSessionStartTime) ? Number(forestSessionStartTime) : 0);
+      if (!startMs || isNaN(startMs) || startMs > Date.now()) return null;
+      const startDate = new Date(startMs);
+      const now = new Date();
+      if (
+        startDate.getFullYear() !== now.getFullYear() ||
+        startDate.getMonth() !== now.getMonth() ||
+        startDate.getDate() !== now.getDate()
+      ) {
+        return null;
+      }
+      const elapsedHrs = Math.max(1 / 60, (Date.now() - startMs) / 3600000);
+      const startDec = startDate.getHours() + (startDate.getMinutes() / 60) + (startDate.getSeconds() / 3600);
+      return {
+        start: startDec,
+        hrs: elapsedHrs,
+        isLive: true
+      };
+    }
+
+    function _computeTodaySchedulePlan(dailyGoal, completedHours, endTimeInputVal) {
+      const hoursRemaining = Math.max(0, dailyGoal - completedHours);
       const goalMet = hoursRemaining <= 0.01;
+      if (!endTimeInputVal) {
+        return {
+          hasEndTime: false,
+          goalMet,
+          hoursRemaining,
+          sessionCount: 0,
+          studyDuration: 0,
+          breakDuration: 0,
+          schedule: [],
+          studyBlocks: [],
+          isFeasible: true,
+          breaksRemoved: false,
+          endTimeExtended: false,
+          isTight: false,
+          bufferMinutes: 0,
+          estimatedFinish: new Date(),
+          targetEndTime: new Date()
+        };
+      }
 
-      let cursorMs = new Date(startTime).getTime();
-      let rowsHtml = '';
-      let sessionNum = 1;
-      let i = 0;
+      const now = new Date();
+      const [endHour, endMin] = endTimeInputVal.split(':').map(Number);
+      const endTime = new Date(now);
+      endTime.setHours(endHour || 0, endMin || 0, 0, 0);
+      if (endTime < now) endTime.setDate(endTime.getDate() + 1);
 
-      while (i < schedule.length) {
-        const item = schedule[i];
-        if (item.type === 'study') {
-          const studyMins = Math.max(0, Math.round((item.duration || 0) * 60));
-          const blockStart = new Date(cursorMs);
-          const blockEnd = new Date(cursorMs + studyMins * 60 * 1000);
-          const studyDurationStr = formatStudyLedgerDuration(item.duration);
-          const startStr = formatClockDate(blockStart);
-          const endStr = formatClockDate(blockEnd);
+      const timeAvailableHours = (endTime - now) / (1000 * 60 * 60);
+      const recommendation = recommendSessions(hoursRemaining);
+      let { sessionCount, studyDuration, breakDuration } = recommendation;
+      if (goalMet) {
+        sessionCount = 0;
+        studyDuration = 0;
+        breakDuration = 0;
+      }
 
-          rowsHtml += `
-            <div class="ledger-row ledger-row-study schedule-row" style="--stagger-i:${Math.min(sessionNum - 1, 10)};">
-              <div class="ledger-time-col">${startStr} <span class="ledger-time-sep">&ndash;</span> ${endStr}</div>
-              <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-study"></span></div>
-              <div class="ledger-block-col">
-                <span class="ledger-block-title">Study ${sessionNum}</span>
-                <span class="ledger-block-duration">${studyDurationStr}</span>
-              </div>
-            </div>`;
+      const totalTimeWithBreaks = sessionCount > 0
+        ? (studyDuration * sessionCount) + (breakDuration * (sessionCount - 1))
+        : 0;
+      const totalTimeWithoutBreaks = studyDuration * sessionCount;
 
-          cursorMs = blockEnd.getTime();
-
-          if (i + 1 < schedule.length && schedule[i + 1].type === 'break') {
-            const breakItem = schedule[i + 1];
-            const breakMins = Math.max(0, Math.round((breakItem.duration || 0) * 60));
-            const breakStart = new Date(cursorMs);
-            const breakEnd = new Date(cursorMs + breakMins * 60 * 1000);
-            const breakDurationStr = formatStudyLedgerDuration(breakItem.duration);
-            rowsHtml += `
-              <div class="ledger-row ledger-row-break schedule-row" style="--stagger-i:${Math.min(sessionNum - 1, 10)};">
-                <div class="ledger-time-col">${formatClockDate(breakStart)} <span class="ledger-time-sep">&ndash;</span> ${formatClockDate(breakEnd)}</div>
-                <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-break"></span></div>
-                <div class="ledger-block-col">
-                  <span class="ledger-block-title">Break</span>
-                  <span class="ledger-block-duration">${breakDurationStr}</span>
-                </div>
-              </div>`;
-            cursorMs = breakEnd.getTime();
-            i += 2;
-          } else {
-            i++;
-          }
-          sessionNum++;
+      let breaksRemoved = false;
+      let finalEndTime = new Date(endTime);
+      if (sessionCount > 0 && totalTimeWithBreaks > timeAvailableHours) {
+        if (totalTimeWithoutBreaks <= timeAvailableHours) {
+          breakDuration = 0;
+          breaksRemoved = true;
         } else {
-          i++;
+          const additionalTimeNeeded = totalTimeWithoutBreaks - timeAvailableHours;
+          finalEndTime = new Date(endTime.getTime() + (additionalTimeNeeded * 60 * 60 * 1000));
+          breakDuration = 0;
+          breaksRemoved = true;
         }
       }
 
-      const estimatedFinishStr = formatClockDate(new Date(cursorMs));
-      const metaRight = goalMet
-        ? `${pctComplete}% complete`
-        : `${sessionCount} ${sessionCount === 1 ? 'session' : 'sessions'} &middot; Ends ${estimatedFinishStr}`;
+      const schedule = [];
+      const studyBlocks = [];
+      let cursorMs = now.getTime();
+      for (let i = 0; i < sessionCount; i++) {
+        const studyMins = Math.max(1, Math.round(studyDuration * 60));
+        const blockStart = new Date(cursorMs);
+        const blockEnd = new Date(cursorMs + studyMins * 60 * 1000);
+        const studyEntry = {
+          type: 'study',
+          start: blockStart,
+          end: blockEnd,
+          startDec: blockStart.getHours() + blockStart.getMinutes() / 60,
+          duration: studyDuration,
+          label: `Study ${i + 1}`
+        };
+        schedule.push(studyEntry);
+        studyBlocks.push(studyEntry);
+        cursorMs = blockEnd.getTime();
 
-      let html = `
-        <div class="study-ledger-summary">
-          <div class="study-ledger-summary-top">
-            <div class="study-ledger-goal-readout">
-              ${goalMet
-                ? `<span class="study-ledger-big is-success">Goal met</span><span class="study-ledger-sub">${currentStudied.toFixed(1)}h / ${dailyGoal.toFixed(1)}h</span>`
-                : `<span class="study-ledger-big">${hoursRemaining.toFixed(1)}h</span><span class="study-ledger-sub">left of ${dailyGoal.toFixed(1)}h goal</span>`
+        if (i < sessionCount - 1 && breakDuration > 0) {
+          const breakMins = Math.max(1, Math.round(breakDuration * 60));
+          const breakStart = new Date(cursorMs);
+          const breakEnd = new Date(cursorMs + breakMins * 60 * 1000);
+          schedule.push({
+            type: 'break',
+            start: breakStart,
+            end: breakEnd,
+            duration: breakDuration,
+            label: 'Break'
+          });
+          cursorMs = breakEnd.getTime();
+        }
+      }
+
+      const estimatedFinish = new Date(cursorMs);
+      const bufferMinutes = Math.round((finalEndTime - estimatedFinish) / (1000 * 60));
+      const isTight = !goalMet && bufferMinutes < 30;
+      const endTimeExtended = !goalMet && (finalEndTime > endTime);
+
+      return {
+        hasEndTime: true,
+        goalMet,
+        hoursRemaining,
+        sessionCount,
+        studyDuration,
+        breakDuration,
+        schedule,
+        studyBlocks,
+        isFeasible: true,
+        breaksRemoved,
+        endTimeExtended,
+        isTight,
+        bufferMinutes,
+        estimatedFinish,
+        targetEndTime: finalEndTime
+      };
+    }
+
+    function switchDailyStudyTab(mode, btn) {
+      _dailyStudyState.activeTab = mode;
+      const card = document.getElementById('card-daily-study');
+      if (!card) return;
+      card.querySelectorAll('.ds-sample-tab').forEach(el => {
+        const isMatch = btn ? (el === btn) : (el.getAttribute('data-ds-tab') === mode);
+        el.classList.toggle('is-active', isMatch);
+      });
+      card.querySelectorAll('.ds-sample-pane').forEach(pane => {
+        pane.classList.toggle('is-active', pane.getAttribute('data-ds-pane') === mode);
+      });
+    }
+    window.switchDailyStudyTab = switchDailyStudyTab;
+    window.switchDailyStudySampleTab = switchDailyStudyTab;
+
+    function stepDailyStudyDay(delta) {
+      const days = _dailyStudyState.dayGroups.length > 0 ? _dailyStudyState.dayGroups : [_getDefaultTodayGroup()];
+      const nextIdx = Math.max(0, Math.min(days.length - 1, _dailyStudyState.selectedDayIdx + delta));
+      if (nextIdx === _dailyStudyState.selectedDayIdx) return;
+      _dailyStudyState.selectedDayIdx = nextIdx;
+      _renderDailyStudyCard();
+    }
+    window.stepDailyStudyDay = stepDailyStudyDay;
+
+    function _renderDailyStudyCard() {
+      const card = document.getElementById('card-daily-study');
+      if (!card) return;
+
+      const days = _dailyStudyState.dayGroups.length > 0 ? _dailyStudyState.dayGroups : [_getDefaultTodayGroup()];
+      if (_dailyStudyState.selectedDayIdx >= days.length) _dailyStudyState.selectedDayIdx = 0;
+      const dayIdx = _dailyStudyState.selectedDayIdx;
+      const day = days[dayIdx] || _getDefaultTodayGroup();
+      const isToday = !!day.isToday;
+
+      // Navigation buttons & context text
+      const prevBtn = document.getElementById('dsPrevDayBtn');
+      const nextBtn = document.getElementById('dsNextDayBtn');
+      const contextEl = document.getElementById('dsContextText');
+      if (prevBtn) prevBtn.disabled = dayIdx >= days.length - 1;
+      if (nextBtn) nextBtn.disabled = dayIdx <= 0;
+      if (contextEl) {
+        const dayText = isToday
+          ? `Today &middot; ${day.displayDate}`
+          : `${day.displayDate}${day.dayOfWeek ? ' &middot; ' + day.dayOfWeek : ''}`;
+        const pageText = days.length > 1 ? ` &middot; ${dayIdx + 1}/${days.length}` : '';
+        contextEl.innerHTML = dayText + pageText;
+      }
+
+      // Goal & real logged sessions for selected day
+      const inputGoal = parseFloat(document.getElementById('goalInput')?.value);
+      const goalVal = (_dailyStudyState.goalData && Number(_dailyStudyState.goalData.goal) > 0)
+        ? Number(_dailyStudyState.goalData.goal)
+        : ((inputGoal > 0) ? inputGoal : 4);
+
+      const rawDaySessions = Array.isArray(day.sessions) ? day.sessions : [];
+      const actualSessions = ((typeof mergeContinuousSessions === 'function')
+        ? mergeContinuousSessions(rawDaySessions)
+        : rawDaySessions.slice())
+        .filter(s => s && typeof s.hrs === 'number' && s.hrs > 0)
+        .sort((a, b) => a.start - b.start);
+
+      const liveSession = isToday ? _getLiveStudySessionForToday() : null;
+      const loggedSessionHours = actualSessions.reduce((sum, s) => sum + s.hrs, 0);
+      const backendGoalCurrent = isToday && _dailyStudyState.goalData
+        ? Math.max(0, Number(_dailyStudyState.goalData.current) || 0)
+        : 0;
+      const baseActualHours = Math.max(loggedSessionHours, backendGoalCurrent);
+      const liveHours = liveSession ? liveSession.hrs : 0;
+      const totalStudiedHours = baseActualHours + liveHours;
+
+      // Compute real breaks between actual sessions (+ before live session if applicable)
+      let totalBreakMinutes = 0;
+      const sessionsForBreaks = liveSession ? [...actualSessions, liveSession] : actualSessions;
+      for (let i = 0; i < sessionsForBreaks.length - 1; i++) {
+        const gap = sessionsForBreaks[i + 1].start - (sessionsForBreaks[i].start + sessionsForBreaks[i].hrs);
+        if (gap > 0 && gap < 6) {
+          totalBreakMinutes += gap * 60;
+        }
+      }
+
+      // End time control visibility (only Today plans forward)
+      const endBarEl = document.getElementById('dsEndBar');
+      const endInputVal = document.getElementById('endTimeInput')?.value || '';
+      if (endBarEl) endBarEl.classList.toggle('is-hidden', !isToday);
+
+      const plan = isToday ? _computeTodaySchedulePlan(goalVal, totalStudiedHours, endInputVal) : null;
+      const hoursRemaining = Math.max(0, goalVal - totalStudiedHours);
+      const goalMet = hoursRemaining <= 0.01;
+      const pctDone = Math.max(0, Math.min(100, Math.round((totalStudiedHours / goalVal) * 100)));
+
+      // Summary card
+      const actualEl = document.getElementById('dsSummaryActual');
+      const goalEl = document.getElementById('dsSummaryGoal');
+      const paceEl = document.getElementById('dsSummaryPace');
+      const trackActualEl = document.getElementById('dsTrackActual');
+      const trackPlannedEl = document.getElementById('dsTrackPlanned');
+      const legendEl = document.getElementById('dsTrackLegend');
+
+      if (actualEl) actualEl.textContent = `${totalStudiedHours.toFixed(1)}h`;
+      if (goalEl) goalEl.textContent = `/ ${goalVal.toFixed(1)}h goal`;
+      if (paceEl) {
+        if (goalMet) {
+          const bonus = Math.max(0, totalStudiedHours - goalVal);
+          paceEl.textContent = bonus >= 0.05
+            ? `Goal met · +${formatStudyLedgerDuration(bonus)}`
+            : `Goal met · ${pctDone}%`;
+        } else if (isToday) {
+          paceEl.textContent = `${hoursRemaining.toFixed(1)}h left · ${pctDone}% done`;
+        } else {
+          paceEl.textContent = `${actualSessions.length} ${actualSessions.length === 1 ? 'session' : 'sessions'} · ${pctDone}%`;
+        }
+      }
+
+      const actualBarPct = Math.max(0, Math.min(100, (totalStudiedHours / goalVal) * 100));
+      const plannedBarPct = isToday ? Math.max(0, Math.min(100 - actualBarPct, (hoursRemaining / goalVal) * 100)) : 0;
+      if (trackActualEl) trackActualEl.style.width = `${actualBarPct.toFixed(1)}%`;
+      if (trackPlannedEl) trackPlannedEl.style.width = `${plannedBarPct.toFixed(1)}%`;
+
+      if (legendEl) {
+        const rightMeta = !isToday
+          ? day.displayDate
+          : (goalMet
+            ? 'Target reached'
+            : (plan && plan.hasEndTime ? `Finishes ${formatClockDate(plan.estimatedFinish)}` : 'Set finish time'));
+        const middleMeta = isToday
+          ? (goalMet ? 'Goal met' : `Planned +${formatStudyLedgerDuration(hoursRemaining)}`)
+          : `Breaks ${Math.round(totalBreakMinutes)}m`;
+        legendEl.innerHTML = `<span>Actual ${formatStudyLedgerDuration(totalStudiedHours)}</span><span>${middleMeta}</span><span>${rightMeta}</span>`;
+      }
+
+      // Schedule notices (Today only)
+      const noticeEl = document.getElementById('dsScheduleNotice');
+      if (noticeEl) {
+        let noticeHtml = '';
+        if (isToday && plan && plan.hasEndTime && !plan.goalMet) {
+          if (plan.endTimeExtended) {
+            noticeHtml = `<div class="schedule-notice is-danger"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span>Goal requires until ${formatClockDate(plan.targetEndTime)} even with 0 breaks</span></div>`;
+          } else if (plan.breaksRemoved) {
+            noticeHtml = `<div class="schedule-notice is-warning"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>Breaks removed to finish before your end time</span></div>`;
+          }
+        }
+        noticeEl.innerHTML = noticeHtml;
+      }
+
+      // Timeline alignment ribbon
+      const planRowEl = document.getElementById('dsRibbonPlanRow');
+      const planLaneEl = document.getElementById('dsRibbonPlanLane');
+      const actualLaneEl = document.getElementById('dsRibbonActualLane');
+      if (planRowEl) planRowEl.style.display = isToday ? '' : 'none';
+
+      const actualIntervals = sessionsForBreaks.map((sess, idx) => ({
+        start: sess.start,
+        end: sess.start + sess.hrs,
+        isLive: !!sess.isLive,
+        label: sess.isLive
+          ? `Live ${formatDecimalClock(sess.start)}–now (${formatStudyLedgerDuration(sess.hrs)})`
+          : `Session ${idx + 1} ${formatDecimalClock(sess.start)}–${formatDecimalClock(sess.start + sess.hrs)} (${formatStudyLedgerDuration(sess.hrs)})`
+      }));
+
+      const nowMs = Date.now();
+      const nowHourBase = new Date().getHours() + new Date().getMinutes() / 60;
+      const planIntervals = (isToday && plan && plan.hasEndTime && !plan.goalMet)
+        ? plan.studyBlocks.map((blk, idx) => {
+            const offsetStart = Math.max(0, (blk.start.getTime() - nowMs) / 3600000);
+            const relStart = nowHourBase + offsetStart;
+            const relEnd = relStart + blk.duration;
+            return {
+              start: relStart,
+              end: relEnd,
+              label: `Plan ${blk.label} ${formatClockDate(blk.start)}–${formatClockDate(blk.end)} (${formatStudyLedgerDuration(blk.duration)})`
+            };
+          })
+        : [];
+
+      const allIntervals = [...actualIntervals, ...planIntervals];
+      let axisMin = 8;
+      let axisMax = 20;
+      if (allIntervals.length > 0) {
+        axisMin = Math.min(...allIntervals.map(iv => iv.start));
+        axisMax = Math.max(...allIntervals.map(iv => iv.end));
+        if (axisMax - axisMin < 2) axisMax = axisMin + 2;
+      }
+      const axisSpan = Math.max(1, axisMax - axisMin);
+
+      if (planLaneEl) {
+        planLaneEl.innerHTML = planIntervals.map(iv => {
+          const left = Math.max(0, Math.min(97, ((iv.start - axisMin) / axisSpan) * 100));
+          const width = Math.max(2.5, Math.min(100 - left, ((iv.end - iv.start) / axisSpan) * 100));
+          return `<span class="ds-seg is-plan" style="left:${left.toFixed(2)}%; width:${width.toFixed(2)}%;" title="${iv.label}"></span>`;
+        }).join('');
+      }
+      if (actualLaneEl) {
+        actualLaneEl.innerHTML = actualIntervals.map(iv => {
+          const left = Math.max(0, Math.min(97, ((iv.start - axisMin) / axisSpan) * 100));
+          const width = Math.max(2.5, Math.min(100 - left, ((iv.end - iv.start) / axisSpan) * 100));
+          const cls = iv.isLive ? 'is-active' : 'is-actual';
+          return `<span class="ds-seg ${cls}" style="left:${left.toFixed(2)}%; width:${width.toFixed(2)}%;" title="${iv.label}"></span>`;
+        }).join('');
+      }
+
+      // Pane 1: Schedule vs Actual Comparison
+      const compareEl = document.getElementById('dsPaneCompare');
+      if (compareEl) {
+        const benchmarkBlockHrs = recommendSessions(goalVal).studyDuration || 1;
+        const rows = [];
+        let rowNum = 1;
+
+        actualSessions.forEach(sess => {
+          const startStr = formatDecimalClock(sess.start);
+          const endStr = formatDecimalClock(sess.start + sess.hrs);
+          const diffMin = Math.round((sess.hrs - benchmarkBlockHrs) * 60);
+          let diffClass = 'is-good';
+          let diffText = 'On pace';
+          if (diffMin >= 2) {
+            diffClass = 'is-good';
+            diffText = `+${diffMin}m`;
+          } else if (diffMin <= -2) {
+            diffClass = 'is-warn';
+            diffText = `${diffMin}m`;
+          }
+          rows.push(`
+            <div class="ds-compare-row">
+              <span class="ds-compare-id">S${rowNum++}</span>
+              <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(benchmarkBlockHrs)}</strong><span>Target block</span></div>
+              <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(sess.hrs)}</strong><span>${startStr}&ndash;${endStr}</span></div>
+              <span class="ds-compare-diff ${diffClass}">${diffText}</span>
+            </div>`);
+        });
+
+        if (liveSession) {
+          rows.push(`
+            <div class="ds-compare-row is-current">
+              <span class="ds-compare-id">S${rowNum++}</span>
+              <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(benchmarkBlockHrs)}</strong><span>In progress</span></div>
+              <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(liveSession.hrs)}</strong><span>${formatDecimalClock(liveSession.start)}&ndash;now</span></div>
+              <span class="ds-compare-diff is-live">Live</span>
+            </div>`);
+        }
+
+        if (isToday && plan && plan.hasEndTime && !plan.goalMet) {
+          plan.studyBlocks.forEach((blk, idx) => {
+            const paceTag = (idx === 0 && !liveSession) ? 'Next' : 'Later';
+            rows.push(`
+              <div class="ds-compare-row is-pending">
+                <span class="ds-compare-id">S${rowNum++}</span>
+                <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(blk.duration)}</strong><span>${formatClockDate(blk.start)}&ndash;${formatClockDate(blk.end)}</span></div>
+                <div class="ds-compare-cell"><span class="ds-muted">&mdash;</span></div>
+                <span class="ds-compare-diff is-muted">${paceTag}</span>
+              </div>`);
+          });
+        }
+
+        if (rows.length > 0) {
+          compareEl.innerHTML = `
+            <div class="ds-compare-head">
+              <span></span>
+              <span>Schedule</span>
+              <span>Actual</span>
+              <span style="text-align:right;">Pace</span>
+            </div>` + rows.join('');
+        } else if (isToday && totalStudiedHours > 0.01) {
+          compareEl.innerHTML = `<div class="study-ledger-empty">${formatStudyLedgerDuration(totalStudiedHours)} logged today &mdash; set a finish time above to plan remaining goal.</div>`;
+        } else {
+          compareEl.innerHTML = `<div class="study-ledger-empty">${isToday ? 'Set a finish time above or start a study session.' : `No sessions logged on ${day.displayDate}`}</div>`;
+        }
+      }
+
+      // Pane 2: Planned Schedule Timeline
+      const schedulePaneEl = document.getElementById('dsPaneSchedule');
+      if (schedulePaneEl) {
+        if (!isToday) {
+          schedulePaneEl.innerHTML = `<div class="study-ledger-empty">Schedule planner applies to Today &mdash; switch to Actual or return to Today.</div>`;
+        } else if (!plan || !plan.hasEndTime) {
+          schedulePaneEl.innerHTML = `<div class="study-ledger-empty">Set a finish time above to generate schedule</div>`;
+        } else if (plan.goalMet) {
+          schedulePaneEl.innerHTML = `
+            <div class="schedule-goal-done">Daily target completed &mdash; extra sessions today count as bonus focus.</div>
+            <div class="schedule-status-footer">
+              <span class="schedule-status-text is-good"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Target reached for today</span></span>
+              <span class="schedule-status-caption">Ultradian cycles</span>
+            </div>`;
+        } else {
+          const schedRows = plan.schedule.map((item, idx) => {
+            const isStudy = item.type === 'study';
+            return `
+              <div class="ledger-row ${isStudy ? 'ledger-row-study' : 'ledger-row-break'} schedule-row" style="--stagger-i:${Math.min(idx, 10)};">
+                <div class="ledger-time-col">${formatClockDate(item.start)} <span class="ledger-time-sep">&ndash;</span> ${formatClockDate(item.end)}</div>
+                <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node ${isStudy ? 'is-study' : 'is-break'}"></span></div>
+                <div class="ledger-block-col">
+                  <span class="ledger-block-title">${item.label}</span>
+                  <span class="ledger-block-duration">${formatStudyLedgerDuration(item.duration)}</span>
+                </div>
+              </div>`;
+          }).join('');
+
+          let statusClass = 'is-good';
+          let statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+          let statusText = `Achievable &middot; ${plan.bufferMinutes}m buffer`;
+          if (plan.isTight) {
+            statusClass = 'is-warning';
+            statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+            statusText = `Tight schedule &middot; ${plan.bufferMinutes}m buffer`;
+          }
+
+          schedulePaneEl.innerHTML = `
+            <div class="ledger-timeline">${schedRows}</div>
+            <div class="schedule-status-footer">
+              <span class="schedule-status-text ${statusClass}">${statusIcon}<span>${statusText}</span></span>
+              <span class="schedule-status-caption">Ultradian cycles</span>
+            </div>`;
+        }
+      }
+
+      // Pane 3: Actual Logged Timeline
+      const actualPaneEl = document.getElementById('dsPaneActual');
+      if (actualPaneEl) {
+        if (sessionsForBreaks.length === 0) {
+          if (isToday && totalStudiedHours > 0.01) {
+            actualPaneEl.innerHTML = `<div class="study-ledger-empty">${formatStudyLedgerDuration(totalStudiedHours)} logged today &mdash; syncing session timeline.</div>`;
+          } else {
+            actualPaneEl.innerHTML = `<div class="study-ledger-empty">${isToday ? 'No sessions logged today yet' : `No sessions logged on ${day.displayDate}`}</div>`;
+          }
+        } else {
+          let actRows = '';
+          sessionsForBreaks.forEach((sess, idx) => {
+            const startStr = formatDecimalClock(sess.start);
+            const endStr = sess.isLive ? 'now' : formatDecimalClock(sess.start + sess.hrs);
+            const title = sess.isLive ? `Session ${idx + 1} (Live)` : `Session ${idx + 1}`;
+            actRows += `
+              <div class="ledger-row ledger-row-study actual-session-row" style="--stagger-i:${Math.min(idx, 10)};">
+                <div class="ledger-time-col">${startStr} <span class="ledger-time-sep">&ndash;</span> ${endStr}</div>
+                <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-study"></span></div>
+                <div class="ledger-block-col">
+                  <span class="ledger-block-title">${title}</span>
+                  <span class="ledger-block-duration">${formatStudyLedgerDuration(sess.hrs)}</span>
+                </div>
+              </div>`;
+
+            if (idx < sessionsForBreaks.length - 1) {
+              const nextSess = sessionsForBreaks[idx + 1];
+              const gap = nextSess.start - (sess.start + sess.hrs);
+              if (gap > 0 && gap < 6) {
+                const breakMin = Math.round(gap * 60);
+                if (breakMin > 0) {
+                  actRows += `
+                    <div class="ledger-row ledger-row-break actual-session-row" style="--stagger-i:${Math.min(idx, 10)};">
+                      <div class="ledger-time-col">${formatDecimalClock(sess.start + sess.hrs)} <span class="ledger-time-sep">&ndash;</span> ${formatDecimalClock(nextSess.start)}</div>
+                      <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-break"></span></div>
+                      <div class="ledger-block-col">
+                        <span class="ledger-block-title">Break</span>
+                        <span class="ledger-block-duration">${breakMin}m</span>
+                      </div>
+                    </div>`;
+                }
               }
-            </div>
-            <div class="study-ledger-meta">${metaRight}</div>
-          </div>
-          <div class="schedule-goal-track" role="progressbar" aria-valuenow="${pctComplete}" aria-valuemin="0" aria-valuemax="100">
-            <div class="schedule-goal-fill${goalMet ? ' is-complete' : ''}" style="width: ${pctComplete}%;"></div>
-          </div>
-        </div>`;
-
-      if (breaksRemoved && !endTimeExtended) {
-        html += `<div class="schedule-notice is-warning"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>Breaks removed to finish before your end time</span></div>`;
-      }
-      if (endTimeExtended) {
-        html += `<div class="schedule-notice is-danger"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span>Goal requires until ${formatClockDate(endTime)} even with 0 breaks</span></div>`;
+            }
+          });
+          actualPaneEl.innerHTML = `<div class="ledger-timeline">${actRows}</div>`;
+        }
       }
 
-      if (goalMet) {
-        html += `<div class="schedule-goal-done">Daily target completed &mdash; extra sessions today count as bonus focus.</div>`;
-      } else {
-        html += `<div class="ledger-timeline">${rowsHtml}</div>`;
+      // Footer KPIs
+      const footerStudiedEl = document.getElementById('dsFooterStudied');
+      const footerRemainingEl = document.getElementById('dsFooterRemaining');
+      const footerRemainingLblEl = document.getElementById('dsFooterRemainingLabel');
+      const footerBreaksEl = document.getElementById('dsFooterBreaks');
+
+      if (footerStudiedEl) footerStudiedEl.textContent = formatStudyLedgerDuration(totalStudiedHours);
+      if (footerRemainingEl && footerRemainingLblEl) {
+        if (!isToday) {
+          footerRemainingEl.textContent = String(actualSessions.length);
+          footerRemainingLblEl.textContent = 'Sessions';
+        } else if (goalMet && totalStudiedHours > goalVal + 0.02) {
+          footerRemainingEl.textContent = '+' + formatStudyLedgerDuration(totalStudiedHours - goalVal);
+          footerRemainingLblEl.textContent = 'Bonus';
+        } else {
+          footerRemainingEl.textContent = formatStudyLedgerDuration(hoursRemaining);
+          footerRemainingLblEl.textContent = 'Remaining';
+        }
       }
+      if (footerBreaksEl) footerBreaksEl.textContent = `${Math.round(totalBreakMinutes)}m`;
 
-      let statusClass = 'is-good';
-      let statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-      let statusText = `Achievable &middot; ${bufferMinutes}m buffer`;
-      if (goalMet) {
-        statusClass = 'is-good';
-        statusText = 'Target reached for today';
-      } else if (!isFeasible) {
-        statusClass = 'is-bad';
-        statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
-        statusText = 'Not achievable in time';
-      } else if (isTight) {
-        statusClass = 'is-warning';
-        statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
-        statusText = `Tight schedule &middot; ${bufferMinutes}m buffer`;
+      // Light live timer refresh while a session is active
+      if (liveSession && !_dailyStudyState.liveRefreshTimer) {
+        _dailyStudyState.liveRefreshTimer = setInterval(() => {
+          if (document.hidden) return;
+          if (_getLiveStudySessionForToday()) {
+            _renderDailyStudyCard();
+          } else {
+            clearInterval(_dailyStudyState.liveRefreshTimer);
+            _dailyStudyState.liveRefreshTimer = null;
+          }
+        }, 15000);
+      } else if (!liveSession && _dailyStudyState.liveRefreshTimer) {
+        clearInterval(_dailyStudyState.liveRefreshTimer);
+        _dailyStudyState.liveRefreshTimer = null;
       }
+    }
 
-      html += `
-        <div class="schedule-status-footer">
-          <span class="schedule-status-text ${statusClass}">${statusIcon}<span>${statusText}</span></span>
-          <span class="schedule-status-caption">Ultradian cycles</span>
-        </div>`;
-
-      document.getElementById('scheduleContainer').innerHTML = html;
+    function generateSchedule() {
+      _renderDailyStudyCard();
+      fetchBackendJson('action=getGoalData').then(data => {
+        if (data && typeof data === 'object') {
+          _dailyStudyState.goalData = {
+            goal: Number(data.goal) || 0,
+            current: Number(data.current) || 0
+          };
+          _dailyStudyState.goalLoaded = true;
+        }
+        _renderDailyStudyCard();
+      }).catch(() => {
+        _renderDailyStudyCard();
+      });
     }
 
     function renderActualStudySessionsCards(dayGroups) {
-      const container = document.getElementById('actualContainer');
-      if (!container) return;
-
-      const days = (Array.isArray(dayGroups) && dayGroups.length > 0)
-        ? dayGroups
-        : [{
-            dateKey: 'today',
-            displayDate: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
-            dayOfWeek: new Date().toLocaleDateString('en-US', { weekday: 'short' }),
-            isToday: true,
-            isShadow: true,
-            sessions: []
-          }];
-
-      const prevScrollLeft = container.scrollLeft || 0;
-      container.classList.add('sideways-scroll-strip', 'actual-days-strip');
-
-      const dayStats = [];
-      let panelsHtml = '';
-
-      days.forEach((day, dayIdx) => {
-        const sessions = (typeof mergeContinuousSessions === 'function')
-          ? mergeContinuousSessions(day.sessions || [])
-          : (Array.isArray(day.sessions) ? day.sessions : []);
-
-        const isShadowMode = (!sessions || sessions.length === 0);
-        const sessionsToUse = isShadowMode ? getShadowSessionsForDay() : [...sessions];
-        sessionsToUse.sort((a, b) => a.start - b.start);
-
-        let totalHours = 0, totalBreakMinutes = 0;
-        const dayTitle = day.isToday
-          ? `Today &middot; ${day.displayDate}`
-          : `${day.displayDate}${day.dayOfWeek ? ' &middot; ' + day.dayOfWeek : ''}`;
-
-        const countMeta = isShadowMode
-          ? 'Preview'
-          : `${sessionsToUse.length} ${sessionsToUse.length === 1 ? 'session' : 'sessions'}`;
-        const pageMeta = days.length > 1 ? ` &middot; ${dayIdx + 1}/${days.length}` : '';
-
-        let rowsHtml = `<div class="actual-day-panel" data-day-idx="${dayIdx}">`;
-        rowsHtml += `
-          <div class="actual-day-header">
-            <span class="actual-day-title">${dayTitle}</span>
-            <span class="actual-day-meta">${countMeta}${pageMeta}</span>
-          </div>`;
-
-        if (isShadowMode) {
-          rowsHtml += `<div class="actual-preview-banner">Sample preview &mdash; log a session to replace with today&rsquo;s timeline</div>`;
-        }
-
-        rowsHtml += `<div class="ledger-timeline${isShadowMode ? ' is-shadow-timeline' : ''}">`;
-
-        sessionsToUse.forEach((sess, idx) => {
-          totalHours += sess.hrs;
-          const startStr = formatDecimalClock(sess.start);
-          const endStr = formatDecimalClock(sess.start + sess.hrs);
-          const durationStr = formatStudyLedgerDuration(sess.hrs);
-          const sessionTitle = isShadowMode ? `Sample ${idx + 1}` : `Session ${idx + 1}`;
-
-          rowsHtml += `
-            <div class="ledger-row ledger-row-study actual-session-row${isShadowMode ? ' is-shadow' : ''}" style="--stagger-i:${Math.min(idx, 10)};">
-              <div class="ledger-time-col">${startStr} <span class="ledger-time-sep">&ndash;</span> ${endStr}</div>
-              <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-study"></span></div>
-              <div class="ledger-block-col">
-                <span class="ledger-block-title">${sessionTitle}</span>
-                <span class="ledger-block-duration">${durationStr}</span>
-              </div>
-            </div>`;
-
-          if (idx < sessionsToUse.length - 1) {
-            const gap = sessionsToUse[idx + 1].start - (sess.start + sess.hrs);
-            if (gap > 0 && gap < 6) {
-              const gapMinutes = gap * 60;
-              const breakMin = Math.round(gapMinutes);
-              if (breakMin > 0) {
-                totalBreakMinutes += gapMinutes;
-                const nextStartStr = formatDecimalClock(sessionsToUse[idx + 1].start);
-                rowsHtml += `
-                  <div class="ledger-row ledger-row-break actual-session-row${isShadowMode ? ' is-shadow' : ''}" style="--stagger-i:${Math.min(idx, 10)};">
-                    <div class="ledger-time-col">${endStr} <span class="ledger-time-sep">&ndash;</span> ${nextStartStr}</div>
-                    <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-break"></span></div>
-                    <div class="ledger-block-col">
-                      <span class="ledger-block-title">Break</span>
-                      <span class="ledger-block-duration">${breakMin}m</span>
-                    </div>
-                  </div>`;
-              }
-            }
-          }
-        });
-        rowsHtml += '</div></div>';
-        panelsHtml += rowsHtml;
-
-        dayStats.push({
-          totalLabel: formatHours(totalHours),
-          countLabel: String(sessionsToUse.length),
-          breakLabel: Math.round(totalBreakMinutes) + 'm'
-        });
-      });
-
-      container.innerHTML = panelsHtml;
-
-      const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
-      container.scrollLeft = Math.min(prevScrollLeft, maxScroll);
-
-      const updateFooterStatsForScroll = () => {
-        const panelW = Math.max(1, container.clientWidth);
-        const idx = Math.max(0, Math.min(dayStats.length - 1, Math.round((container.scrollLeft || 0) / panelW)));
-        const stats = dayStats[idx];
-        if (!stats) return;
-        const totalEl = document.getElementById('actualTotalHours');
-        const countEl = document.getElementById('actualSessionCount');
-        const breakEl = document.getElementById('actualBreakTime');
-        if (totalEl) totalEl.innerText = stats.totalLabel;
-        if (countEl) countEl.innerText = stats.countLabel;
-        if (breakEl) breakEl.innerText = stats.breakLabel;
-      };
-
-      if (typeof bindCardSidewaysScroll === 'function') {
-        bindCardSidewaysScroll(container, updateFooterStatsForScroll);
-      }
-
-      updateFooterStatsForScroll();
+      _dailyStudyState.dayGroups = _normalizeDailyStudyGroups(dayGroups);
+      _renderDailyStudyCard();
     }
 
     function renderActualStudySessionsList(rawSessions) {
       if (typeof buildMultiDaySessionHistory === 'function') {
         renderActualStudySessionsCards(buildMultiDaySessionHistory(rawSessions, null, null));
       } else {
-        renderActualStudySessionsCards([{
-          dateKey: 'today',
-          displayDate: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
-          dayOfWeek: new Date().toLocaleDateString('en-US', { weekday: 'short' }),
-          isToday: true,
-          sessions: Array.isArray(rawSessions) ? rawSessions : []
-        }]);
+        const baseToday = _getDefaultTodayGroup();
+        baseToday.sessions = Array.isArray(rawSessions) ? rawSessions : [];
+        renderActualStudySessionsCards([baseToday]);
       }
     }
 
@@ -377,24 +662,41 @@
         } else {
           renderActualStudySessionsList(cachedWatch || []);
         }
+      } else {
+        _renderDailyStudyCard();
       }
 
-      fetchBackendJson('action=getWatchData').then(async rawSessions => {
-        if (Array.isArray(rawSessions) && typeof saveToIndexedDB === 'function') {
-          saveToIndexedDB('watchData', rawSessions);
+      const goalPromise = fetchBackendJson('action=getGoalData').then(data => {
+        if (data && typeof data === 'object') {
+          _dailyStudyState.goalData = {
+            goal: Number(data.goal) || 0,
+            current: Number(data.current) || 0
+          };
+          _dailyStudyState.goalLoaded = true;
         }
-        if (typeof fetchMultiDaySessionHistory === 'function') {
-          const dayGroups = await fetchMultiDaySessionHistory(rawSessions, cachedDaily);
-          renderActualStudySessionsCards(dayGroups);
-        } else {
-          renderActualStudySessionsList(rawSessions);
-        }
-      }).catch(() => {
-        if (typeof buildMultiDaySessionHistory === 'function') {
-          renderActualStudySessionsCards(buildMultiDaySessionHistory(Array.isArray(cachedWatch) ? cachedWatch : [], null, cachedDaily || []));
-        } else if (!Array.isArray(cachedWatch) || cachedWatch.length === 0) {
-          renderActualStudySessionsList([]);
-        }
+      }).catch(() => {});
+
+      Promise.all([
+        fetchBackendJson('action=getWatchData').then(async rawSessions => {
+          if (Array.isArray(rawSessions) && typeof saveToIndexedDB === 'function') {
+            saveToIndexedDB('watchData', rawSessions);
+          }
+          if (typeof fetchMultiDaySessionHistory === 'function') {
+            const dayGroups = await fetchMultiDaySessionHistory(rawSessions, cachedDaily);
+            renderActualStudySessionsCards(dayGroups);
+          } else {
+            renderActualStudySessionsList(rawSessions);
+          }
+        }).catch(() => {
+          if (typeof buildMultiDaySessionHistory === 'function') {
+            renderActualStudySessionsCards(buildMultiDaySessionHistory(Array.isArray(cachedWatch) ? cachedWatch : [], null, cachedDaily || []));
+          } else if (!Array.isArray(cachedWatch) || cachedWatch.length === 0) {
+            renderActualStudySessionsList([]);
+          }
+        }),
+        goalPromise
+      ]).then(() => {
+        _renderDailyStudyCard();
       });
     }
 

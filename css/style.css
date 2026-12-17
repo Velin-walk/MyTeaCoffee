@@ -3235,7 +3235,8 @@
       border: 1.5px solid var(--text-tertiary);
       background: var(--card-bg);
     }
-    .card-actual .ledger-node.is-break {
+    .card-actual .ledger-node.is-break,
+    .card-daily-study [data-ds-pane="actual"] .ledger-node.is-break {
       border-color: var(--warning);
     }
 
@@ -3294,7 +3295,8 @@
       font-weight: 600;
       color: var(--text-tertiary);
     }
-    .card-actual .ledger-row-break .ledger-block-duration {
+    .card-actual .ledger-row-break .ledger-block-duration,
+    .card-daily-study [data-ds-pane="actual"] .ledger-row-break .ledger-block-duration {
       color: var(--warning);
     }
 
@@ -3426,8 +3428,8 @@
       }
     }
 
-    /* ============= SAMPLE MERGED DAILY STUDY (SCHEDULE VS ACTUAL) CARD ============= */
-    .card-daily-study-sample .card-header {
+    /* ============= MERGED DAILY STUDY (SCHEDULE VS ACTUAL) CARD ============= */
+    .card-daily-study .card-header {
       margin-bottom: 8px;
     }
 
@@ -3436,8 +3438,43 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 8px;
+      margin-bottom: 7px;
       flex-shrink: 0;
+    }
+    .ds-day-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+    .ds-day-btn {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+      background: color-mix(in srgb, var(--text) 4%, var(--card-bg));
+      color: var(--text-secondary);
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+    }
+    .ds-day-btn:hover:not(:disabled) {
+      color: var(--primary);
+      border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+      background: color-mix(in srgb, var(--primary) 8%, var(--card-bg));
+      transform: none;
+      box-shadow: none;
+    }
+    .ds-day-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
     }
     .ds-sample-context {
       font-size: 11px;
@@ -3447,6 +3484,25 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      padding: 0 2px;
+    }
+    .ds-end-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      flex-shrink: 0;
+    }
+    .ds-end-bar.is-hidden {
+      display: none;
+    }
+    #dsScheduleNotice:not(:empty) {
+      margin-bottom: 8px;
+      flex-shrink: 0;
+    }
+    .card-daily-study .schedule-status-footer {
+      margin-top: 10px;
     }
     .ds-sample-tabs {
       display: inline-flex;
@@ -3611,6 +3667,11 @@
     }
     .ds-sample-pane.is-active {
       display: block;
+    }
+    #dsPaneSchedule.is-active {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
     }
 
     .ds-compare-head,
