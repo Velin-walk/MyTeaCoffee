@@ -95,6 +95,311 @@ function applyTopRoundedColumnBars(chart, containerEl, animDuration = 260) {
   });
 }
 
+let _pebbleClipSeq = 0;
+
+function _pebbleHash32(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function _createPebbleRng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function _buildStonePebblePath(x, y, width, height, seedKey, prevCenterBias) {
+  const rand = _createPebbleRng(_pebbleHash32(seedKey));
+
+  const padTop = height >= 18
+    ? (1.15 + rand() * 0.45)
+    : (height >= 7 ? height * 0.085 : Math.min(0.35, height * 0.05));
+  const padBottom = height >= 18
+    ? (1.15 + rand() * 0.45)
+    : (height >= 7 ? height * 0.085 : Math.min(0.35, height * 0.05));
+
+  const wRatio = height >= 10 ? (0.82 + rand() * 0.16) : (0.86 + rand() * 0.11);
+  const stoneW = Math.max(4, width * wRatio);
+  const availX = Math.max(0, width - stoneW - 1.2);
+  // Nudge center away from previous stacked stone slightly for a natural cairn feel
+  let horizPos = rand();
+  if (typeof prevCenterBias === 'number') {
+    horizPos = prevCenterBias > 0.5 ? (0.12 + rand() * 0.42) : (0.46 + rand() * 0.42);
+  }
+  const stoneX = x + 0.6 + availX * horizPos;
+  const stoneY = y + padTop;
+  const stoneH = Math.max(2.0, height - padTop - padBottom);
+
+  const N = 12;
+  const p = stoneH < 8 ? (1.92 + rand() * 0.42) : (2.05 + rand() * 0.65);
+  const taperX = (rand() - 0.5) * 0.24;
+  const skewY = (rand() - 0.5) * 0.22;
+  const shearX = (rand() - 0.5) * 0.14;
+  const a2 = (rand() - 0.5) * 0.08;
+  const phi2 = rand() * Math.PI * 2;
+  const a3 = (0.03 + rand() * 0.045) * (rand() < 0.5 ? 1 : -1);
+  const phi3 = rand() * Math.PI * 2;
+  const flatBase = 0.04 + rand() * 0.05;
+  const phase = (rand() - 0.5) * 0.22;
+
+  const rawPts = [];
+  let minPx = Infinity, maxPx = -Infinity, minPy = Infinity, maxPy = -Infinity;
+  for (let k = 0; k < N; k++) {
+    const theta = (k / N) * Math.PI * 2 + phase;
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+    const ux = Math.sign(c) * Math.pow(Math.abs(c), 2 / p);
+    const uy = Math.sign(s) * Math.pow(Math.abs(s), 2 / p);
+    const rMod = 1 + a2 * Math.cos(2 * theta + phi2) + a3 * Math.cos(3 * theta + phi3);
+    const px = ux * rMod * (1 + taperX * uy + (uy > 0 ? flatBase * uy : 0)) + shearX * uy;
+    const py = uy * rMod * (1 + skewY * ux);
+    rawPts.push([px, py]);
+    if (px < minPx) minPx = px;
+    if (px > maxPx) maxPx = px;
+    if (py < minPy) minPy = py;
+    if (py > maxPy) maxPy = py;
+  }
+
+  const spanX = Math.max(1e-6, maxPx - minPx);
+  const spanY = Math.max(1e-6, maxPy - minPy);
+  const pts = rawPts.map(([px, py]) => [
+    stoneX + ((px - minPx) / spanX) * stoneW,
+    stoneY + ((py - minPy) / spanY) * stoneH
+  ]);
+
+  let d = `M ${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;
+  for (let i = 0; i < N; i++) {
+    const p0 = pts[(i - 1 + N) % N];
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % N];
+    const p3 = pts[(i + 2) % N];
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`;
+  }
+  return { d: d + ' Z', centerBias: horizPos };
+}
+
+function applyStonePebbleColumnBars(chart, containerEl, animDuration = 260) {
+  if (!chart || !containerEl || typeof google === 'undefined' || !google.visualization) return;
+  let applied = false;
+  let fallbackTimer = null;
+  let svgObserver = null;
+  const stoneRegistry = [];
+
+  const isVisibleSessionRect = (rect, svgBoxWidth, svgBoxHeight) => {
+    if (!rect || rect.closest('defs') || rect.closest('clipPath') || rect.closest('.weekly-pebble-overlay')) return null;
+    const attrFill = (rect.getAttribute('fill') || '').trim().toLowerCase();
+    const computedStyle = window.getComputedStyle(rect);
+    const computedFill = (computedStyle.fill || '').trim().toLowerCase();
+    const fillOpacity = rect.getAttribute('fill-opacity') || computedStyle.fillOpacity;
+    if (
+      attrFill === 'none' || attrFill === 'transparent' ||
+      computedFill === 'none' || computedFill === 'rgba(0, 0, 0, 0)' || computedFill === 'transparent' ||
+      fillOpacity === '0'
+    ) {
+      return null;
+    }
+    const x = parseFloat(rect.getAttribute('x'));
+    const y = parseFloat(rect.getAttribute('y'));
+    const width = parseFloat(rect.getAttribute('width'));
+    const height = parseFloat(rect.getAttribute('height'));
+    if ([x, y, width, height].some(isNaN)) return null;
+    if (width <= 2 || height <= 1.8) return null;
+    if (width > svgBoxWidth * 0.35 || (width > svgBoxWidth * 0.5 && height > svgBoxHeight * 0.5)) return null;
+    const numOpacity = parseFloat(fillOpacity);
+    return {
+      rect,
+      x,
+      y,
+      width,
+      height,
+      fill: attrFill || computedFill,
+      fillOpacity: Number.isFinite(numOpacity) ? numOpacity : 1
+    };
+  };
+
+  const syncHoverRects = (svg) => {
+    if (!svg || stoneRegistry.length === 0) return;
+    const svgBoxWidth = parseFloat(svg.getAttribute('width')) || containerEl.clientWidth || 600;
+    const svgBoxHeight = parseFloat(svg.getAttribute('height')) || containerEl.clientHeight || 400;
+    const rects = Array.from(svg.querySelectorAll('g[clip-path] rect'));
+    rects.forEach(rect => {
+      if (rect.dataset.pebbleApplied === '1') return;
+      const info = isVisibleSessionRect(rect, svgBoxWidth, svgBoxHeight);
+      if (!info) return;
+      const cx = info.x + info.width / 2;
+      const cy = info.y + info.height / 2;
+      let match = null;
+      let bestDist = Infinity;
+      for (let i = 0; i < stoneRegistry.length; i++) {
+        const s = stoneRegistry[i];
+        const dx = Math.abs(cx - s.cx);
+        const dy = Math.abs(cy - s.cy);
+        if (dx <= 4 && dy <= 4 && Math.abs(info.width - s.width) <= 6 && Math.abs(info.height - s.height) <= 6) {
+          const dist = dx + dy;
+          if (dist < bestDist) {
+            bestDist = dist;
+            match = s;
+          }
+        }
+      }
+      if (match) {
+        rect.setAttribute('clip-path', `url(#${match.clipId})`);
+        rect.dataset.pebbleApplied = '1';
+      }
+    });
+  };
+
+  const convertBarsToPebbles = () => {
+    if (applied) return;
+    const svg = containerEl.querySelector('svg');
+    if (!svg) return;
+    const rects = Array.from(svg.querySelectorAll('g[clip-path] rect'));
+    const svgBoxWidth = parseFloat(svg.getAttribute('width')) || containerEl.clientWidth || 600;
+    const svgBoxHeight = parseFloat(svg.getAttribute('height')) || containerEl.clientHeight || 400;
+
+    const columnGroups = new Map();
+    rects.forEach(rect => {
+      if (rect.dataset.pebbleApplied === '1') return;
+      const info = isVisibleSessionRect(rect, svgBoxWidth, svgBoxHeight);
+      if (!info) return;
+      const xKey = Math.round(info.x / 4) * 4;
+      if (!columnGroups.has(xKey)) columnGroups.set(xKey, []);
+      columnGroups.get(xKey).push(info);
+    });
+
+    if (columnGroups.size === 0) return;
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    let defs = svg.querySelector('defs');
+    if (!defs) {
+      defs = document.createElementNS(svgNS, 'defs');
+      svg.insertBefore(defs, svg.firstChild);
+    }
+
+    const sheenId = `weekly-pebble-sheen-${++_pebbleClipSeq}`;
+    const sheenGrad = document.createElementNS(svgNS, 'linearGradient');
+    sheenGrad.setAttribute('id', sheenId);
+    sheenGrad.setAttribute('x1', '15%');
+    sheenGrad.setAttribute('y1', '0%');
+    sheenGrad.setAttribute('x2', '85%');
+    sheenGrad.setAttribute('y2', '100%');
+    [
+      { offset: '0%', color: '#ffffff', opacity: '0.26' },
+      { offset: '42%', color: '#ffffff', opacity: '0.02' },
+      { offset: '100%', color: '#0f172a', opacity: '0.13' }
+    ].forEach(st => {
+      const stop = document.createElementNS(svgNS, 'stop');
+      stop.setAttribute('offset', st.offset);
+      stop.setAttribute('stop-color', st.color);
+      stop.setAttribute('stop-opacity', st.opacity);
+      sheenGrad.appendChild(stop);
+    });
+    defs.appendChild(sheenGrad);
+
+    const sortedCols = Array.from(columnGroups.entries()).sort((a, b) => a[0] - b[0]);
+    const sampleBarRect = sortedCols[0] && sortedCols[0][1] && sortedCols[0][1][0] ? sortedCols[0][1][0].rect : null;
+    const barClipGroup = sampleBarRect ? sampleBarRect.closest('g[clip-path]') : svg.querySelector('g[clip-path]');
+
+    let overlayGroup = null;
+    if (barClipGroup) {
+      overlayGroup = document.createElementNS(svgNS, 'g');
+      overlayGroup.setAttribute('class', 'weekly-pebble-overlay');
+      overlayGroup.setAttribute('pointer-events', 'none');
+      // Place accents above bars but beneath annotation labels if possible
+      const childGroups = Array.from(barClipGroup.children);
+      const textGroup = childGroups.find(g => g.tagName === 'g' && g.querySelector('text'));
+      if (textGroup) {
+        barClipGroup.insertBefore(overlayGroup, textGroup);
+      } else {
+        barClipGroup.appendChild(overlayGroup);
+      }
+    }
+
+    sortedCols.forEach(([, group], colIdx) => {
+      // Sort bottom-to-top (largest y first) so stacked pebbles alternate naturally upward
+      group.sort((a, b) => b.y - a.y);
+      let prevBias = null;
+      group.forEach((item, segIdx) => {
+        const seedKey = `wcol${colIdx}-seg${segIdx}-${Math.round(item.width)}x${Math.round(item.height)}-${item.fill}`;
+        const pebble = _buildStonePebblePath(item.x, item.y, item.width, item.height, seedKey, prevBias);
+        prevBias = pebble.centerBias;
+
+        const clipId = `weekly-pebble-${++_pebbleClipSeq}`;
+        const clipPath = document.createElementNS(svgNS, 'clipPath');
+        clipPath.setAttribute('id', clipId);
+        const clipShape = document.createElementNS(svgNS, 'path');
+        clipShape.setAttribute('d', pebble.d);
+        clipPath.appendChild(clipShape);
+        defs.appendChild(clipPath);
+
+        item.rect.setAttribute('clip-path', `url(#${clipId})`);
+        item.rect.dataset.pebbleApplied = '1';
+
+        stoneRegistry.push({
+          clipId,
+          x: item.x,
+          y: item.y,
+          width: item.width,
+          height: item.height,
+          cx: item.x + item.width / 2,
+          cy: item.y + item.height / 2
+        });
+
+        if (overlayGroup) {
+          const accent = document.createElementNS(svgNS, 'path');
+          accent.setAttribute('d', pebble.d);
+          accent.setAttribute('fill', `url(#${sheenId})`);
+          if (item.fillOpacity < 0.85) {
+            accent.setAttribute('stroke', item.fill && item.fill !== 'none' ? item.fill : '#3B82F6');
+            accent.setAttribute('stroke-opacity', '0.58');
+            accent.setAttribute('stroke-width', '1.15');
+          } else {
+            accent.setAttribute('stroke', 'rgba(15, 23, 42, 0.10)');
+            accent.setAttribute('stroke-width', '0.7');
+          }
+          overlayGroup.appendChild(accent);
+        }
+      });
+    });
+
+    applied = true;
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
+
+    if (typeof MutationObserver !== 'undefined' && !svgObserver) {
+      svgObserver = new MutationObserver(() => {
+        if (!svg.isConnected) {
+          svgObserver.disconnect();
+          return;
+        }
+        syncHoverRects(svg);
+      });
+      svgObserver.observe(barClipGroup || svg, { childList: true, subtree: true });
+    }
+  };
+
+  google.visualization.events.addListener(chart, 'animationfinish', convertBarsToPebbles);
+  google.visualization.events.addListener(chart, 'ready', () => {
+    if (fallbackTimer) clearTimeout(fallbackTimer);
+    fallbackTimer = setTimeout(convertBarsToPebbles, animDuration + 100);
+  });
+}
+
 function _formatShortHours(decimalHours) {
   if (typeof formatHours === 'function') return formatHours(decimalHours);
   const mins = Math.round((decimalHours || 0) * 60);
@@ -674,7 +979,7 @@ async function loadActiveHoursChart() {
           animation: { startup: true, duration: 260, easing: 'out' }
         };
         const chart = new google.visualization.ColumnChart(chartEl);
-        applyTopRoundedColumnBars(chart, chartEl, 260);
+        applyStonePebbleColumnBars(chart, chartEl, 260);
         chart.draw(chartData, options);
       };
 

@@ -19,15 +19,39 @@
       return { sessionCount, studyDuration, breakDuration };
     }
 
+    function formatStudyLedgerDuration(decimalHours) {
+      const totalMins = Math.max(0, Math.round((Number(decimalHours) || 0) * 60));
+      const h = Math.floor(totalMins / 60);
+      const m = totalMins % 60;
+      if (h > 0 && m > 0) return `${h}h ${m}m`;
+      if (h > 0) return `${h}h`;
+      return `${m}m`;
+    }
+
+    function formatClockDate(dateObj) {
+      const h = String(dateObj.getHours()).padStart(2, '0');
+      const m = String(dateObj.getMinutes()).padStart(2, '0');
+      return `${h}:${m}`;
+    }
+
+    function formatDecimalClock(decimalHour) {
+      const rawMins = Math.round((Number(decimalHour) || 0) * 60);
+      const wrappedMins = ((rawMins % 1440) + 1440) % 1440;
+      const h = Math.floor(wrappedMins / 60);
+      const m = wrappedMins % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
     function generateSchedule() {
       const endTimeInput = document.getElementById('endTimeInput').value;
       if (!endTimeInput) {
-        document.getElementById('scheduleContainer').innerHTML = '<div style="text-align: center; color: var(--text-tertiary); font-size: 12px; padding: 20px;">Set an end time to generate schedule</div>';
+        document.getElementById('scheduleContainer').innerHTML = '<div class="study-ledger-empty">Set an end time to generate schedule</div>';
         return;
       }
       fetchBackendJson('action=getGoalData').then(data => {
-        const dailyGoal = data.goal;
-        const currentStudied = data.current;
+        const inputGoal = parseFloat(document.getElementById('goalInput')?.value);
+        const dailyGoal = (data && Number(data.goal) > 0) ? Number(data.goal) : ((inputGoal > 0) ? inputGoal : 4);
+        const currentStudied = Math.max(0, Number(data && data.current) || 0);
         const hoursRemaining = Math.max(0, dailyGoal - currentStudied);
         const now = new Date();
         const [endHour, endMin] = endTimeInput.split(':').map(Number);
@@ -39,10 +63,17 @@
         const recommendation = recommendSessions(hoursRemaining);
         let { sessionCount, studyDuration } = recommendation;
         let breakDuration = recommendation.breakDuration;
-        const totalTimeWithBreaks = (studyDuration * sessionCount) + (breakDuration * (sessionCount - 1));
+        if (hoursRemaining <= 0.01) {
+          sessionCount = 0;
+          studyDuration = 0;
+          breakDuration = 0;
+        }
+        const totalTimeWithBreaks = sessionCount > 0
+          ? (studyDuration * sessionCount) + (breakDuration * (sessionCount - 1))
+          : 0;
         const totalTimeWithoutBreaks = studyDuration * sessionCount;
         let isFeasible = true, breaksRemoved = false, finalEndTime = new Date(endTime);
-        if (totalTimeWithBreaks > timeAvailableHours) {
+        if (sessionCount > 0 && totalTimeWithBreaks > timeAvailableHours) {
           if (totalTimeWithoutBreaks <= timeAvailableHours) { breakDuration = 0; breaksRemoved = true; } 
           else {
             const additionalTimeNeeded = totalTimeWithoutBreaks - timeAvailableHours;
@@ -54,12 +85,12 @@
         let currentTime = new Date(now);
         for (let i = 0; i < sessionCount; i++) {
           schedule.push({ type: 'study', start: new Date(currentTime), duration: studyDuration, label: `Study ${i + 1}` });
-          currentTime.setHours(currentTime.getHours() + Math.floor(studyDuration));
-          currentTime.setMinutes(currentTime.getMinutes() + Math.round((studyDuration % 1) * 60));
+          const studyMins = Math.round(studyDuration * 60);
+          currentTime = new Date(currentTime.getTime() + studyMins * 60 * 1000);
           if (i < sessionCount - 1 && breakDuration > 0) {
             schedule.push({ type: 'break', start: new Date(currentTime), duration: breakDuration, label: `Break` });
-            currentTime.setHours(currentTime.getHours() + Math.floor(breakDuration));
-            currentTime.setMinutes(currentTime.getMinutes() + Math.round((breakDuration % 1) * 60));
+            const breakMins = Math.round(breakDuration * 60);
+            currentTime = new Date(currentTime.getTime() + breakMins * 60 * 1000);
           }
         }
         const scheduleEndsAt = new Date(currentTime);
@@ -67,65 +98,128 @@
         const bufferMinutes = Math.round(bufferMs / (1000 * 60));
         const isTight = bufferMinutes < 30;
         const endTimeExtended = finalEndTime > endTime;
-        renderSchedule(schedule, hoursRemaining, sessionCount, studyDuration, breakDuration, isFeasible, isTight, bufferMinutes, now, finalEndTime, breaksRemoved, endTimeExtended);
-      }).catch(err => {
-        document.getElementById('scheduleContainer').innerHTML = '<div style="text-align: center; color: var(--danger); font-size: 12px; padding: 20px;">Error loading goal data</div>';
+        renderSchedule(schedule, hoursRemaining, sessionCount, studyDuration, breakDuration, isFeasible, isTight, bufferMinutes, now, finalEndTime, breaksRemoved, endTimeExtended, dailyGoal, currentStudied);
+      }).catch(() => {
+        document.getElementById('scheduleContainer').innerHTML = '<div class="study-ledger-empty is-error">Error loading goal data</div>';
       });
     }
 
-    function renderSchedule(schedule, hoursRemaining, sessionCount, studyDuration, breakDuration, isFeasible, isTight, bufferMinutes, startTime, endTime, breaksRemoved, endTimeExtended) {
-      let html = `<div class="schedule-info"><strong>${hoursRemaining.toFixed(1)}h</strong> remaining to meet your ${(parseFloat(document.getElementById('goalInput').value)).toFixed(1)}h goal<br><strong>Recommended:</strong> ${sessionCount} sessions</div>`;
-      if (breaksRemoved && !endTimeExtended) {
-        html += `<div style="background: var(--input-bg); border-left: 4px solid var(--warning); padding: 10px; border-radius: 6px; margin-bottom: 12px; font-size: 12px; color: var(--warning); display:flex; align-items:center; gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> <span><strong>Breaks removed</strong> to fit goal within end time</span></div>`;
-      }
-      if (endTimeExtended) {
-        html += `<div style="background: var(--input-bg); border-left: 4px solid var(--danger); padding: 10px; border-radius: 6px; margin-bottom: 12px; font-size: 12px; color: var(--danger); display:flex; align-items:center; gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg> <span><strong>End time extended</strong> — goal requires more time even with 0 breaks</span></div>`;
-      }
-      let currentTime = new Date(startTime);
-      let sessionNum = 1, i = 0;
+    function renderSchedule(schedule, hoursRemaining, sessionCount, studyDuration, breakDuration, isFeasible, isTight, bufferMinutes, startTime, endTime, breaksRemoved, endTimeExtended, dailyGoalArg, currentStudiedArg) {
+      const inputGoal = parseFloat(document.getElementById('goalInput')?.value);
+      const dailyGoal = (Number(dailyGoalArg) > 0) ? Number(dailyGoalArg) : ((inputGoal > 0) ? inputGoal : 4);
+      const currentStudied = Math.max(0, Number(currentStudiedArg) || Math.max(0, dailyGoal - hoursRemaining));
+      const pctComplete = Math.max(0, Math.min(100, Math.round((currentStudied / dailyGoal) * 100)));
+      const goalMet = hoursRemaining <= 0.01;
+
+      let cursorMs = new Date(startTime).getTime();
+      let rowsHtml = '';
+      let sessionNum = 1;
+      let i = 0;
+
       while (i < schedule.length) {
         const item = schedule[i];
         if (item.type === 'study') {
-          const studyHours = Math.floor(item.duration);
-          const studyMinutes = Math.round((item.duration % 1) * 60);
-          const studyDurationStr = studyHours > 0 ? `${studyHours}h ${studyMinutes}m` : `${studyMinutes}m`;
-          const startStr = `${currentTime.getHours().toString().padStart(2, '0')}:${currentTime.getMinutes().toString().padStart(2, '0')}`;
-          html += `<div class="schedule-row" style="--stagger-i:${Math.min(sessionNum - 1, 10)};">`;
-          html += `<span style="font-weight: 600; color: var(--primary); min-width: 60px;">${startStr}</span>`;
-          html += `<span class="schedule-block schedule-study">Study ${sessionNum}</span>`;
-          html += `<span style="color: var(--text-secondary);">${studyDurationStr}</span>`;
+          const studyMins = Math.max(0, Math.round((item.duration || 0) * 60));
+          const blockStart = new Date(cursorMs);
+          const blockEnd = new Date(cursorMs + studyMins * 60 * 1000);
+          const studyDurationStr = formatStudyLedgerDuration(item.duration);
+          const startStr = formatClockDate(blockStart);
+          const endStr = formatClockDate(blockEnd);
+
+          rowsHtml += `
+            <div class="ledger-row ledger-row-study schedule-row" style="--stagger-i:${Math.min(sessionNum - 1, 10)};">
+              <div class="ledger-time-col">${startStr} <span class="ledger-time-sep">&ndash;</span> ${endStr}</div>
+              <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-study"></span></div>
+              <div class="ledger-block-col">
+                <span class="ledger-block-title">Study ${sessionNum}</span>
+                <span class="ledger-block-duration">${studyDurationStr}</span>
+              </div>
+            </div>`;
+
+          cursorMs = blockEnd.getTime();
+
           if (i + 1 < schedule.length && schedule[i + 1].type === 'break') {
             const breakItem = schedule[i + 1];
-            const breakHours = Math.floor(breakItem.duration);
-            const breakMinutes = Math.round((breakItem.duration % 1) * 60);
-            const breakDurationStr = breakHours > 0 ? `${breakHours}h ${breakMinutes}m` : `${breakMinutes}m`;
-            html += `<span style="color: var(--text-tertiary); margin: 0 4px;">→</span>`;
-            html += `<span class="schedule-block schedule-break">Break</span>`;
-            html += `<span style="color: var(--text-tertiary);">${breakDurationStr}</span>`;
-            const breakEndTime = new Date(currentTime);
-            breakEndTime.setHours(breakEndTime.getHours() + studyHours + breakHours);
-            breakEndTime.setMinutes(breakEndTime.getMinutes() + studyMinutes + breakMinutes);
-            currentTime = new Date(breakEndTime);
+            const breakMins = Math.max(0, Math.round((breakItem.duration || 0) * 60));
+            const breakStart = new Date(cursorMs);
+            const breakEnd = new Date(cursorMs + breakMins * 60 * 1000);
+            const breakDurationStr = formatStudyLedgerDuration(breakItem.duration);
+            rowsHtml += `
+              <div class="ledger-row ledger-row-break schedule-row" style="--stagger-i:${Math.min(sessionNum - 1, 10)};">
+                <div class="ledger-time-col">${formatClockDate(breakStart)} <span class="ledger-time-sep">&ndash;</span> ${formatClockDate(breakEnd)}</div>
+                <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-break"></span></div>
+                <div class="ledger-block-col">
+                  <span class="ledger-block-title">Break</span>
+                  <span class="ledger-block-duration">${breakDurationStr}</span>
+                </div>
+              </div>`;
+            cursorMs = breakEnd.getTime();
             i += 2;
           } else {
-            const studyEndTime = new Date(currentTime);
-            studyEndTime.setHours(studyEndTime.getHours() + studyHours);
-            studyEndTime.setMinutes(studyEndTime.getMinutes() + studyMinutes);
-            currentTime = new Date(studyEndTime);
             i++;
           }
-          html += `</div>`;
           sessionNum++;
-        } else { i++; }
+        } else {
+          i++;
+        }
       }
-      if (isFeasible) {
-        const badgeClass = isTight ? 'feasibility-warning' : 'feasibility-good';
-        const badgeText = isTight ? `Tight schedule (${bufferMinutes}m buffer)` : `Achievable (${bufferMinutes}m buffer)`;
-        html += `<div class="feasibility-badge ${badgeClass}">${badgeText}</div>`;
+
+      const estimatedFinishStr = formatClockDate(new Date(cursorMs));
+      const metaRight = goalMet
+        ? `${pctComplete}% complete`
+        : `${sessionCount} ${sessionCount === 1 ? 'session' : 'sessions'} &middot; Ends ${estimatedFinishStr}`;
+
+      let html = `
+        <div class="study-ledger-summary">
+          <div class="study-ledger-summary-top">
+            <div class="study-ledger-goal-readout">
+              ${goalMet
+                ? `<span class="study-ledger-big is-success">Goal met</span><span class="study-ledger-sub">${currentStudied.toFixed(1)}h / ${dailyGoal.toFixed(1)}h</span>`
+                : `<span class="study-ledger-big">${hoursRemaining.toFixed(1)}h</span><span class="study-ledger-sub">left of ${dailyGoal.toFixed(1)}h goal</span>`
+              }
+            </div>
+            <div class="study-ledger-meta">${metaRight}</div>
+          </div>
+          <div class="schedule-goal-track" role="progressbar" aria-valuenow="${pctComplete}" aria-valuemin="0" aria-valuemax="100">
+            <div class="schedule-goal-fill${goalMet ? ' is-complete' : ''}" style="width: ${pctComplete}%;"></div>
+          </div>
+        </div>`;
+
+      if (breaksRemoved && !endTimeExtended) {
+        html += `<div class="schedule-notice is-warning"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>Breaks removed to finish before your end time</span></div>`;
+      }
+      if (endTimeExtended) {
+        html += `<div class="schedule-notice is-danger"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span>Goal requires until ${formatClockDate(endTime)} even with 0 breaks</span></div>`;
+      }
+
+      if (goalMet) {
+        html += `<div class="schedule-goal-done">Daily target completed &mdash; extra sessions today count as bonus focus.</div>`;
       } else {
-        html += `<div class="feasibility-badge feasibility-bad" style="display:inline-flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg> Not achievable in time</div>`;
+        html += `<div class="ledger-timeline">${rowsHtml}</div>`;
       }
-      html += `<p style="font-size: 11px; color: var(--text-tertiary); margin-top: 12px; text-align: center; display:flex; align-items:center; justify-content:center; gap:6px;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-7 7c0 2.5 1.5 4.5 3 6h8c1.5-1.5 3-3.5 3-6a7 7 0 0 0-7-7z"/></svg> Based on ultradian rhythm & focus cycles</p>`;
+
+      let statusClass = 'is-good';
+      let statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      let statusText = `Achievable &middot; ${bufferMinutes}m buffer`;
+      if (goalMet) {
+        statusClass = 'is-good';
+        statusText = 'Target reached for today';
+      } else if (!isFeasible) {
+        statusClass = 'is-bad';
+        statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+        statusText = 'Not achievable in time';
+      } else if (isTight) {
+        statusClass = 'is-warning';
+        statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+        statusText = `Tight schedule &middot; ${bufferMinutes}m buffer`;
+      }
+
+      html += `
+        <div class="schedule-status-footer">
+          <span class="schedule-status-text ${statusClass}">${statusIcon}<span>${statusText}</span></span>
+          <span class="schedule-status-caption">Ultradian cycles</span>
+        </div>`;
+
       document.getElementById('scheduleContainer').innerHTML = html;
     }
 
@@ -161,28 +255,44 @@
 
         let totalHours = 0, totalBreakMinutes = 0;
         const dayTitle = day.isToday
-          ? `Today · ${day.displayDate}`
-          : `${day.displayDate}${day.dayOfWeek ? ' · ' + day.dayOfWeek : ''}`;
+          ? `Today &middot; ${day.displayDate}`
+          : `${day.displayDate}${day.dayOfWeek ? ' &middot; ' + day.dayOfWeek : ''}`;
+
+        const countMeta = isShadowMode
+          ? 'Preview'
+          : `${sessionsToUse.length} ${sessionsToUse.length === 1 ? 'session' : 'sessions'}`;
+        const pageMeta = days.length > 1 ? ` &middot; ${dayIdx + 1}/${days.length}` : '';
 
         let rowsHtml = `<div class="actual-day-panel" data-day-idx="${dayIdx}">`;
-        rowsHtml += `<div class="actual-day-header"><span>${dayTitle}</span><span>${isShadowMode ? 'Preview' : `${sessionsToUse.length} sess`}</span></div>`;
-        rowsHtml += '<div style="font-size: 12px; line-height: 2;">';
+        rowsHtml += `
+          <div class="actual-day-header">
+            <span class="actual-day-title">${dayTitle}</span>
+            <span class="actual-day-meta">${countMeta}${pageMeta}</span>
+          </div>`;
+
+        if (isShadowMode) {
+          rowsHtml += `<div class="actual-preview-banner">Sample preview &mdash; log a session to replace with today&rsquo;s timeline</div>`;
+        }
+
+        rowsHtml += `<div class="ledger-timeline${isShadowMode ? ' is-shadow-timeline' : ''}">`;
 
         sessionsToUse.forEach((sess, idx) => {
           totalHours += sess.hrs;
-          const startHour = Math.floor(sess.start);
-          const startMin = Math.round((sess.start % 1) * 60);
-          const startTime = `${startHour.toString().padStart(2, '0')}:${startMin.toString().padStart(2, '0')}`;
-          const durationHours = Math.floor(sess.hrs);
-          const durationMin = Math.round((sess.hrs % 1) * 60);
-          const durationStr = durationHours > 0 ? `${durationHours}h ${durationMin}m` : `${durationMin}m`;
-          const badgeLabel = isShadowMode ? 'Shadow' : 'Study';
-          const badgeStyle = isShadowMode ? 'background: var(--text-tertiary); opacity: 0.85;' : 'background: var(--primary);';
+          const startStr = formatDecimalClock(sess.start);
+          const endStr = formatDecimalClock(sess.start + sess.hrs);
+          const durationStr = formatStudyLedgerDuration(sess.hrs);
+          const sessionTitle = isShadowMode ? `Sample ${idx + 1}` : `Session ${idx + 1}`;
 
-          rowsHtml += `<div class="actual-session-row" style="--stagger-i:${Math.min(idx, 10)}; display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--input-bg); border-radius: 6px; margin-bottom: 4px; ${isShadowMode ? 'border: 1px dashed var(--border-color);' : ''}">
-            <span style="font-weight: 600; color: var(--primary); min-width: 50px;">${startTime}</span>
-            <span style="${badgeStyle} color: white; padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 600;">${badgeLabel}</span>
-            <span style="color: var(--text-secondary); min-width: 70px;">${durationStr}</span>`;
+          rowsHtml += `
+            <div class="ledger-row ledger-row-study actual-session-row${isShadowMode ? ' is-shadow' : ''}" style="--stagger-i:${Math.min(idx, 10)};">
+              <div class="ledger-time-col">${startStr} <span class="ledger-time-sep">&ndash;</span> ${endStr}</div>
+              <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-study"></span></div>
+              <div class="ledger-block-col">
+                <span class="ledger-block-title">${sessionTitle}</span>
+                <span class="ledger-block-duration">${durationStr}</span>
+              </div>
+            </div>`;
+
           if (idx < sessionsToUse.length - 1) {
             const gap = sessionsToUse[idx + 1].start - (sess.start + sess.hrs);
             if (gap > 0 && gap < 6) {
@@ -190,19 +300,25 @@
               const breakMin = Math.round(gapMinutes);
               if (breakMin > 0) {
                 totalBreakMinutes += gapMinutes;
-                rowsHtml += `<span style="color: var(--text-tertiary); margin: 0 4px;">→</span>
-                  <span style="background: var(--warning); opacity: 0.75; color: white; padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 600;">Break</span>
-                  <span style="color: var(--warning); font-weight: 600;">${breakMin}m</span>`;
+                const nextStartStr = formatDecimalClock(sessionsToUse[idx + 1].start);
+                rowsHtml += `
+                  <div class="ledger-row ledger-row-break actual-session-row${isShadowMode ? ' is-shadow' : ''}" style="--stagger-i:${Math.min(idx, 10)};">
+                    <div class="ledger-time-col">${endStr} <span class="ledger-time-sep">&ndash;</span> ${nextStartStr}</div>
+                    <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-break"></span></div>
+                    <div class="ledger-block-col">
+                      <span class="ledger-block-title">Break</span>
+                      <span class="ledger-block-duration">${breakMin}m</span>
+                    </div>
+                  </div>`;
               }
             }
           }
-          rowsHtml += `</div>`;
         });
         rowsHtml += '</div></div>';
         panelsHtml += rowsHtml;
 
         dayStats.push({
-          totalLabel: formatHours(totalHours) + (isShadowMode ? ' (Shadow)' : ''),
+          totalLabel: formatHours(totalHours),
           countLabel: String(sessionsToUse.length),
           breakLabel: Math.round(totalBreakMinutes) + 'm'
         });
@@ -295,8 +411,10 @@
     }
 
     function displayPlannerTable(data) {
+      const gridEl = document.getElementById('gridWrapper');
+      if (!gridEl) return;
       if (!Array.isArray(data) || data.length === 0) {
-        document.getElementById('gridWrapper').innerHTML = '<div style="text-align: center; padding: 20px; color: var(--text-tertiary); font-size: 11px;">No schedule data</div>';
+        gridEl.innerHTML = '<div class="study-ledger-empty">No schedule data</div>';
         return;
       }
       const rowMap = new Map();
@@ -323,17 +441,62 @@
         }
         return { dayOfWeek, dateStr, sessionCount, totalStudyHours };
       });
-      const weeklyTotals = { totalSessions: tableData.reduce((sum, d) => sum + d.sessionCount, 0), totalStudyHours: tableData.reduce((sum, d) => sum + d.totalStudyHours, 0) };
-      let html = `<div style="overflow-x: auto; width: 100%;"><table style="width: 100%; border-collapse: collapse; font-size: 16px;"><thead><tr style="background: var(--input-bg); border-bottom: 1px solid var(--primary);"><th style="padding: 6px 8px; text-align: left; font-weight: 700; color: var(--text); font-size: 10px;">Day</th><th style="padding: 6px 8px; text-align: center; font-weight: 700; color: var(--text); font-size: 10px;">Sessions</th><th style="padding: 6px 8px; text-align: center; font-weight: 700; color: var(--text); font-size: 10px;">Study Time</th><th style="padding: 6px 8px; text-align: right; font-weight: 700; color: var(--text); font-size: 10px;">Efficiency</th></tr></thead><tbody>`;
+      const weeklyTotals = {
+        totalSessions: tableData.reduce((sum, d) => sum + d.sessionCount, 0),
+        totalStudyHours: tableData.reduce((sum, d) => sum + d.totalStudyHours, 0)
+      };
+
+      let html = `<div class="weekly-table-shell"><table class="weekly-timeline-table">
+        <thead>
+          <tr>
+            <th class="is-left">Day</th>
+            <th class="is-center">Sessions</th>
+            <th class="is-center">Study Time</th>
+            <th class="is-right">Efficiency</th>
+          </tr>
+        </thead>
+        <tbody>`;
+
       tableData.forEach((day, idx) => {
-        const efficiency = Math.round((day.totalStudyHours / 16) * 100);
-        const bgColor = idx >= 5 ? 'rgba(0,0,0,0.02)' : 'transparent';
-        html += `<tr class="weekly-timeline-row" style="--stagger-i:${Math.min(idx, 10)}; background: ${bgColor}; border-bottom: 1px solid var(--border-color);"><td style="padding: 6px 8px; font-weight: 600; color: var(--primary); font-size: 10px;">${day.dayOfWeek} <span style="font-size: 9px; color: var(--text-tertiary);">${day.dateStr}</span></td><td style="padding: 6px 8px; text-align: center;"><span style="background: var(--primary); color: white; padding: 2px 4px; border-radius: 3px; font-weight: 600; font-size: 9px;">${day.sessionCount}</span></td><td style="padding: 6px 8px; text-align: center; font-weight: 700; color: var(--primary); font-size: 10px;">${formatHours(day.totalStudyHours)}</td><td style="padding: 6px 8px; text-align: right;"><div style="display: flex; align-items: center; justify-content: flex-end; gap: 4px;"><div style="width: 30px; height: 4px; background: var(--border-color); border-radius: 2px; overflow: hidden;"><div style="width: ${Math.min(100, efficiency)}%; height: 100%; background: ${efficiency > 80 ? 'var(--success)' : efficiency > 50 ? 'var(--warning)' : 'var(--danger)'}; transition: width 240ms cubic-bezier(0.16, 1, 0.3, 1);"></div></div><span style="font-weight: 600; font-size: 9px; min-width: 30px;">${efficiency}%</span></div></td></tr>`;
+        const efficiency = Math.round((day.totalStudyHours / 12) * 100);
+        const effTone = efficiency > 80 ? 'var(--success)' : efficiency > 50 ? 'var(--warning)' : efficiency > 0 ? 'var(--primary)' : 'var(--text-tertiary)';
+        const isTodayRow = idx === 6;
+        html += `<tr class="weekly-timeline-row${isTodayRow ? ' is-today' : ''}" style="--stagger-i:${Math.min(idx, 10)};">
+          <td class="is-left weekly-cell-day"><span class="weekly-day-name">${day.dayOfWeek}</span> <span class="weekly-day-date">${day.dateStr}</span></td>
+          <td class="is-center weekly-cell-sess">${day.sessionCount}</td>
+          <td class="is-center weekly-cell-time">${formatStudyLedgerDuration(day.totalStudyHours)}</td>
+          <td class="is-right">
+            <div class="weekly-eff-wrap">
+              <div class="weekly-eff-track"><div class="weekly-eff-fill" style="width:${Math.min(100, efficiency)}%; background:${effTone};"></div></div>
+              <span class="weekly-eff-pct">${efficiency}%</span>
+            </div>
+          </td>
+        </tr>`;
       });
-      const weeklyEfficiency = Math.round((weeklyTotals.totalStudyHours / 12) * 100);
-      html += `<tr style="background: var(--primary); color: white; font-weight: 700; font-size: 10px;"><td style="padding: 6px 8px; font-weight: 800;">7-DAY</td><td style="padding: 6px 8px; text-align: center;"><span style="background: rgba(255,255,255,0.3); padding: 2px 4px; border-radius: 3px; font-size: 9px;">${weeklyTotals.totalSessions}</span></td><td style="padding: 6px 8px; text-align: center;">${weeklyTotals.totalStudyHours.toFixed(1)}h</td><td style="padding: 6px 8px; text-align: right;"><div style="display: flex; align-items: center; justify-content: flex-end; gap: 4px;"><div style="width: 30px; height: 4px; background: rgba(255,255,255,0.3); border-radius: 2px; overflow: hidden;"><div style="width: ${Math.min(100, weeklyEfficiency)}%; height: 100%; background: rgba(255,255,255,0.8);"></div></div><span style="font-size: 9px; min-width: 30px;">${weeklyEfficiency}%</span></div></td></tr></tbody></table></div>`;
-      html += `<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color);"><div style="text-align: center;"><span style="display: block; font-size: 9px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Avg/Day</span><span style="font-size: 13px; font-weight: 800; color: var(--primary);">${formatHours(weeklyTotals.totalStudyHours / 7)}</span></div><div style="text-align: center;"><span style="display: block; font-size: 9px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Peak</span><span style="font-size: 13px; font-weight: 800; color: var(--success);">${tableData.reduce((max, d) => d.totalStudyHours > max.totalStudyHours ? d : max).dayOfWeek}</span></div><div style="text-align: center;"><span style="display: block; font-size: 9px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Avg Sess</span><span style="font-size: 13px; font-weight: 800; color: var(--primary);">${(weeklyTotals.totalSessions / 7).toFixed(1)}</span></div><div style="text-align: center;"><span style="display: block; font-size: 9px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Active</span><span style="font-size: 13px; font-weight: 800; color: var(--warning);">${Math.round((tableData.filter(d => d.sessionCount > 0).length / 7) * 100)}%</span></div></div>`;
-      document.getElementById('gridWrapper').innerHTML = html;
+
+      const weeklyEfficiency = Math.round((weeklyTotals.totalStudyHours / (12 * 7)) * 100);
+      html += `<tr class="weekly-summary-row">
+        <td class="is-left">7-Day Total</td>
+        <td class="is-center">${weeklyTotals.totalSessions}</td>
+        <td class="is-center">${weeklyTotals.totalStudyHours.toFixed(1)}h</td>
+        <td class="is-right">
+          <div class="weekly-eff-wrap">
+            <div class="weekly-eff-track is-summary"><div class="weekly-eff-fill is-summary" style="width:${Math.min(100, weeklyEfficiency)}%;"></div></div>
+            <span class="weekly-eff-pct">${weeklyEfficiency}%</span>
+          </div>
+        </td>
+      </tr></tbody></table></div>`;
+
+      const peakDay = tableData.reduce((max, d) => d.totalStudyHours > max.totalStudyHours ? d : max).dayOfWeek;
+      const activePct = Math.round((tableData.filter(d => d.sessionCount > 0).length / 7) * 100);
+      html += `<div class="weekly-kpi-footer">
+        <div class="weekly-kpi-stat"><span class="weekly-kpi-val is-primary">${formatStudyLedgerDuration(weeklyTotals.totalStudyHours / 7)}</span><span class="weekly-kpi-lbl">Avg/Day</span></div>
+        <div class="weekly-kpi-stat"><span class="weekly-kpi-val is-success">${peakDay}</span><span class="weekly-kpi-lbl">Peak</span></div>
+        <div class="weekly-kpi-stat"><span class="weekly-kpi-val is-primary">${(weeklyTotals.totalSessions / 7).toFixed(1)}</span><span class="weekly-kpi-lbl">Avg Sess</span></div>
+        <div class="weekly-kpi-stat"><span class="weekly-kpi-val is-warning">${activePct}%</span><span class="weekly-kpi-lbl">Active</span></div>
+      </div>`;
+
+      gridEl.innerHTML = html;
     }
 
 var calendarStats = {};
@@ -465,6 +628,8 @@ function updateCalendar() {
   // Get first day of month and number of days
   const firstDay = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const numWeeks = Math.max(4, Math.ceil((firstDay + daysInMonth) / 7));
+  container.style.setProperty('--cal-weeks', String(numWeeks));
 
   // Add empty cells for days before month starts
   for (let i = 0; i < firstDay; i++) {
@@ -492,17 +657,27 @@ function updateCalendar() {
 
     let lvl = h > 5 ? 4 : h > 3 ? 3 : h > 1 ? 2 : h > 0 ? 1 : 0;
 
-    const hours = Math.floor(h);
-    const minutes = Math.round((h % 1) * 60);
-    const timeStr = h > 0 ? `${hours}h<br>${minutes}m` : '';
+    const totalMins = Math.max(0, Math.round(h * 60));
+    const hours = Math.floor(totalMins / 60);
+    const minutes = totalMins % 60;
+    let timeStr = '';
+    if (totalMins > 0) {
+      timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+    }
 
     const cell = document.createElement('div');
     cell.className = `calendar-day lvl-${lvl}`;
+    const isFutureDay = (year > now.getFullYear())
+      || (year === now.getFullYear() && month > now.getMonth())
+      || (isCurrentMonthAndYear && day > currentDayNum);
+    if (isFutureDay && h <= 0) {
+      cell.classList.add('is-future');
+    }
     if (isCurrentMonthAndYear && day === currentDayNum) {
       cell.classList.add('today');
     }
     cell.innerHTML = `<div class="calendar-day-number">${day}</div><div class="calendar-day-hours">${timeStr}</div>`;
-    cell.title = `${legacyKey}: ${h > 0 ? hours + 'h ' + minutes + 'm' : '0h'}`;
+    cell.title = `${legacyKey}: ${totalMins > 0 ? (hours > 0 ? hours + 'h ' + minutes + 'm' : minutes + 'm') : '0h'}`;
 
     if (h > 0) {
       totalHours += h;

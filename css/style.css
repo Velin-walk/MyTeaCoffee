@@ -439,7 +439,7 @@
     }
 
     #calendarContainer {
-      align-content: start;
+      align-content: stretch;
     }
 
     #chart_div_daily,
@@ -484,9 +484,11 @@
       width: 100%; overflow: hidden; box-sizing: border-box;
     }
 
-    #chart_div_daily svg g[clip-path] rect,
-    #chart_div_weekly svg g[clip-path] rect { 
+    #chart_div_daily svg g[clip-path] rect { 
       transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out), filter 240ms var(--ease-out); filter: drop-shadow(0px 8px 12px rgba(0,0,0,0.15));
+    }
+    #chart_div_weekly svg g[clip-path] rect { 
+      transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out), filter 240ms var(--ease-out); filter: drop-shadow(0px 2px 3px rgba(15, 23, 42, 0.14));
     }
 
     #chart_div_daily svg text[font-weight="bold"],
@@ -713,61 +715,406 @@
     .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
     .chart-tabs { display: flex; gap: 6px; }
 
+    .card-consistency .card-header {
+      margin-bottom: 10px;
+    }
+    .card-consistency .card-header h3 {
+      padding-right: 175px;
+      min-width: 0;
+    }
+    .consistency-nav {
+      position: absolute;
+      top: 15px;
+      right: 48px;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      z-index: 10;
+    }
+    .consistency-select {
+      padding: 4px 8px;
+      border: 1px solid rgba(128, 128, 128, 0.22);
+      border-color: color-mix(in srgb, var(--text) 14%, transparent);
+      border-radius: 8px;
+      background: var(--input-bg);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+    }
+    .consistency-select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+    }
+
     #calendarContainer {
       display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 4px;
-      padding: 10px;
-      background: var(--input-bg);
-      border-radius: 8px;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-rows: auto repeat(var(--cal-weeks, 5), minmax(0, 1fr));
+      gap: 6px;
+      padding: 4px 0 2px;
+      background: transparent;
+      flex: 1;
+      min-height: 0;
+      overflow-y: hidden;
     }
 
     .calendar-header {
       font-weight: 700;
       text-align: center;
-      padding: 8px;
-      color: var(--text-secondary);
+      padding: 2px 2px 4px;
+      color: var(--text-tertiary);
       text-transform: uppercase;
-      font-size: 9px;
+      letter-spacing: 0.05em;
+      font-size: 9.5px;
     }
 
     .calendar-day {
-      aspect-ratio: 1;
+      height: 100%;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: #FFA500;
-      border-radius: 4px;
-      opacity: 0.3;
-      font-size: 9px;
-      font-weight: 700;
-      color: rgba(0, 0, 0, 0.7);
-      text-shadow: 0 0 2px rgba(255, 255, 255, 0.9);
-      padding: 4px;
+      gap: 4px;
+      background: color-mix(in srgb, var(--text) 4%, var(--card-bg));
+      border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+      border-radius: 8px;
+      padding: 5px 2px;
       text-align: center;
-      line-height: 1.2;
+      box-sizing: border-box;
+      transition: transform 150ms var(--ease-out), border-color 150ms var(--ease-out);
     }
 
-    .calendar-day.lvl-1 { opacity: 0.5; }
-    .calendar-day.lvl-2 { opacity: 0.7; }
-    .calendar-day.lvl-3 { opacity: 0.85; }
-    .calendar-day.lvl-4 { opacity: 1; }
+    .calendar-day:not(.empty):hover {
+      border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+    }
+
+    .calendar-day.lvl-0 {
+      background: color-mix(in srgb, var(--text) 4%, var(--card-bg));
+    }
+    .calendar-day.lvl-0.is-future {
+      background: color-mix(in srgb, var(--text) 2.2%, var(--card-bg));
+      border-color: color-mix(in srgb, var(--text) 6%, transparent);
+    }
+    .calendar-day.lvl-1 {
+      background: color-mix(in srgb, #f59e0b 22%, var(--card-bg));
+      border-color: color-mix(in srgb, #f59e0b 32%, transparent);
+    }
+    .calendar-day.lvl-2 {
+      background: color-mix(in srgb, #f59e0b 46%, var(--card-bg));
+      border-color: color-mix(in srgb, #f59e0b 55%, transparent);
+    }
+    .calendar-day.lvl-3 {
+      background: #fbbf24;
+      border-color: #f59e0b;
+    }
+    .calendar-day.lvl-4 {
+      background: #f59e0b;
+      border-color: #d97706;
+    }
+
+    .calendar-day.today {
+      box-shadow: inset 0 0 0 2px var(--primary);
+    }
 
     .calendar-day.empty {
       background: transparent;
-      opacity: 0.1;
+      border-color: transparent;
+      pointer-events: none;
     }
 
     .calendar-day-number {
-      font-size: 10px;
+      font-size: 12px;
       font-weight: 800;
-      color: rgba(0, 0, 0, 0.9);
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .calendar-day.lvl-0 .calendar-day-number {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+    .calendar-day.lvl-0.is-future .calendar-day-number {
+      color: var(--text-tertiary);
+    }
+    .calendar-day.lvl-3 .calendar-day-number,
+    .calendar-day.lvl-4 .calendar-day-number {
+      color: #1c1000;
     }
 
     .calendar-day-hours {
-      font-size: 8px;
-      color: rgba(0, 0, 0, 0.7);
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      min-height: 10px;
+      color: var(--text-secondary);
+    }
+    .calendar-day.lvl-2 .calendar-day-hours {
+      color: var(--text);
+    }
+    .calendar-day.lvl-3 .calendar-day-hours,
+    .calendar-day.lvl-4 .calendar-day-hours {
+      color: rgba(28, 16, 0, 0.82);
+    }
+
+    .consistency-footer {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      width: 100%;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(128, 128, 128, 0.16);
+      border-top-color: color-mix(in srgb, var(--text) 10%, transparent);
+      flex-shrink: 0;
+    }
+    .consistency-stat {
+      text-align: center;
+      padding: 0 6px;
+    }
+    .consistency-stat + .consistency-stat {
+      border-left: 1px solid rgba(128, 128, 128, 0.14);
+      border-left-color: color-mix(in srgb, var(--text) 9%, transparent);
+    }
+    .consistency-stat-val {
+      display: block;
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1.2;
+      color: var(--success);
+      font-variant-numeric: tabular-nums;
+    }
+    .consistency-stat-lbl {
+      display: block;
+      margin-top: 2px;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    @media (max-width: 420px) {
+      #calendarContainer {
+        gap: 4px;
+      }
+      .calendar-day-hours {
+        font-size: 8px;
+      }
+    }
+
+    /* ============= ENHANCED WEEKLY TIMELINE CARD ============= */
+    .card-weekly-timeline .card-header {
+      margin-bottom: 10px;
+    }
+    .card-weekly-timeline .card-header h3 {
+      padding-right: 78px;
+      min-width: 0;
+    }
+    .weekly-sync-btn {
+      position: absolute;
+      top: 15px;
+      right: 48px;
+      z-index: 10;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 8px;
+      border: 1px solid rgba(128, 128, 128, 0.22);
+      border-color: color-mix(in srgb, var(--text) 14%, transparent);
+      background: var(--input-bg);
+      color: var(--primary);
+      cursor: pointer;
+    }
+    .card-weekly-timeline #gridWrapper {
+      flex: 1;
+      min-height: 0;
+      height: auto;
+      display: flex;
+      flex-direction: column;
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      overflow: hidden;
+    }
+    .weekly-table-shell {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(128, 128, 128, 0.16);
+      border-color: color-mix(in srgb, var(--text) 10%, transparent);
+      border-radius: 10px;
+      overflow: hidden;
+      background: color-mix(in srgb, var(--text) 2%, var(--card-bg));
+    }
+    .weekly-timeline-table {
+      width: 100%;
+      height: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    .weekly-timeline-table thead th {
+      padding: 9px 10px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-tertiary);
+      background: color-mix(in srgb, var(--text) 4%, var(--card-bg));
+      border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+      white-space: nowrap;
+    }
+    .weekly-timeline-table th.is-left,
+    .weekly-timeline-table td.is-left { text-align: left; }
+    .weekly-timeline-table th.is-center,
+    .weekly-timeline-table td.is-center { text-align: center; }
+    .weekly-timeline-table th.is-right,
+    .weekly-timeline-table td.is-right { text-align: right; }
+
+    .weekly-timeline-table tbody td {
+      padding: 7px 10px;
+      font-size: 12px;
+      border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+      vertical-align: middle;
+    }
+    .weekly-timeline-row {
+      transition: background 150ms var(--ease-out);
+    }
+    .weekly-timeline-row:hover {
+      background: color-mix(in srgb, var(--primary) 4%, var(--card-bg));
+    }
+    .weekly-timeline-row.is-today {
+      background: color-mix(in srgb, var(--primary) 6%, var(--card-bg));
+    }
+    .weekly-day-name {
+      font-weight: 700;
+      color: var(--text);
+    }
+    .weekly-timeline-row.is-today .weekly-day-name {
+      color: var(--primary);
+    }
+    .weekly-day-date {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-tertiary);
+      margin-left: 3px;
+    }
+    .weekly-cell-sess {
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .weekly-cell-time {
+      font-weight: 700;
+      color: var(--primary);
+      white-space: nowrap;
+    }
+    .weekly-eff-wrap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 7px;
+    }
+    .weekly-eff-track {
+      width: 42px;
+      height: 5px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--text) 10%, transparent);
+      overflow: hidden;
+    }
+    .weekly-eff-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 240ms var(--ease-out);
+    }
+    .weekly-eff-pct {
+      min-width: 30px;
+      text-align: right;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    .weekly-summary-row td {
+      border-bottom: none !important;
+      border-top: 1px solid color-mix(in srgb, var(--primary) 24%, transparent);
+      background: color-mix(in srgb, var(--primary) 9%, var(--card-bg));
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text);
+      padding: 9px 10px !important;
+    }
+    .weekly-summary-row td:nth-child(3) {
+      color: var(--primary);
+    }
+    .weekly-eff-track.is-summary {
+      background: color-mix(in srgb, var(--primary) 18%, transparent);
+    }
+    .weekly-eff-fill.is-summary {
+      background: var(--primary);
+    }
+    .weekly-summary-row .weekly-eff-pct {
+      color: var(--primary);
+    }
+
+    .weekly-kpi-footer {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      width: 100%;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(128, 128, 128, 0.16);
+      border-top-color: color-mix(in srgb, var(--text) 10%, transparent);
+      flex-shrink: 0;
+    }
+    .weekly-kpi-stat {
+      text-align: center;
+      padding: 0 4px;
+    }
+    .weekly-kpi-stat + .weekly-kpi-stat {
+      border-left: 1px solid rgba(128, 128, 128, 0.14);
+      border-left-color: color-mix(in srgb, var(--text) 9%, transparent);
+    }
+    .weekly-kpi-val {
+      display: block;
+      font-size: 15px;
+      font-weight: 800;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .weekly-kpi-val.is-primary { color: var(--primary); }
+    .weekly-kpi-val.is-success { color: var(--success); }
+    .weekly-kpi-val.is-warning { color: var(--warning); }
+    .weekly-kpi-lbl {
+      display: block;
+      margin-top: 2px;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    @media (max-width: 420px) {
+      .weekly-timeline-table thead th,
+      .weekly-timeline-table tbody td {
+        padding: 6px;
+        font-size: 11px;
+      }
+      .weekly-eff-track {
+        width: 30px;
+      }
     }
 
     .grid-wrapper { position: relative; width: 100%; max-width: 100%; box-sizing: border-box; height: auto; overflow-y: auto; overflow-x: auto; border-radius: 12px; background: var(--bg); border: 1px solid var(--border-color); }
@@ -2621,4 +2968,725 @@
     .timeline-tooltip.visible {
       opacity: 1;
     }
+
+    /* ============= ENHANCED DAILY STUDY SCHEDULE & ACTUAL CARDS ============= */
+    .card-schedule .card-header {
+      margin-bottom: 8px;
+    }
+
+    .schedule-end-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+      flex-shrink: 0;
+    }
+
+    .schedule-end-control {
+      display: inline-flex;
+      align-items: center;
+      background: var(--input-bg);
+      border: 1px solid rgba(128, 128, 128, 0.22);
+      border-color: color-mix(in srgb, var(--text) 14%, transparent);
+      border-radius: 8px;
+      padding: 3px 9px;
+      transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+    }
+    .schedule-end-control:focus-within {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+    }
+    .schedule-end-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin: 0;
+      user-select: none;
+    }
+    input[type="time"]#endTimeInput,
+    input[type="time"]#endTimeInput:focus {
+      width: auto;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      box-shadow: none;
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      padding: 1px 0;
+      outline: none;
+      cursor: pointer;
+    }
+
+    #scheduleContainer.schedule-container {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    #scheduleContainer.schedule-container::-webkit-scrollbar {
+      display: none;
+    }
+
+    #actualContainer.actual-container {
+      margin-top: 6px;
+    }
+
+    .study-ledger-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      min-height: 120px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-tertiary);
+      padding: 20px 14px;
+      border: 1px dashed rgba(128, 128, 128, 0.22);
+      border-color: color-mix(in srgb, var(--text) 12%, transparent);
+      border-radius: 10px;
+    }
+    .study-ledger-empty.is-error {
+      color: var(--danger);
+      border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+    }
+
+    .study-ledger-summary {
+      background: rgba(66, 133, 244, 0.06);
+      background: color-mix(in srgb, var(--primary) 7%, var(--card-bg));
+      border: 1px solid rgba(128, 128, 128, 0.16);
+      border-color: color-mix(in srgb, var(--text) 10%, transparent);
+      border-radius: 10px;
+      padding: 11px 13px;
+      flex-shrink: 0;
+    }
+    .study-ledger-summary-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .study-ledger-goal-readout {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .study-ledger-big {
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      color: var(--primary);
+    }
+    .study-ledger-big.is-success {
+      color: var(--success);
+    }
+    .study-ledger-sub {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .study-ledger-meta {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .schedule-goal-track {
+      height: 4px;
+      width: 100%;
+      margin-top: 9px;
+      border-radius: 999px;
+      background: rgba(128, 128, 128, 0.16);
+      background: color-mix(in srgb, var(--text) 10%, transparent);
+      overflow: hidden;
+    }
+    .schedule-goal-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--primary);
+      transition: width 260ms var(--ease-out);
+    }
+    .schedule-goal-fill.is-complete {
+      background: var(--success);
+    }
+
+    .schedule-notice {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      flex-shrink: 0;
+    }
+    .schedule-notice svg {
+      flex-shrink: 0;
+    }
+    .schedule-notice.is-warning {
+      color: var(--warning);
+      background: color-mix(in srgb, var(--warning) 10%, var(--card-bg));
+      border: 1px solid color-mix(in srgb, var(--warning) 28%, transparent);
+    }
+    .schedule-notice.is-danger {
+      color: var(--danger);
+      background: color-mix(in srgb, var(--danger) 10%, var(--card-bg));
+      border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+    }
+
+    .schedule-goal-done {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 18px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--success);
+      background: color-mix(in srgb, var(--success) 8%, var(--card-bg));
+      border: 1px solid color-mix(in srgb, var(--success) 22%, transparent);
+    }
+
+    .ledger-timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      min-height: 0;
+    }
+    .ledger-row {
+      display: grid;
+      grid-template-columns: 92px 16px minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: 12px;
+      color: var(--text);
+    }
+    .ledger-time-col {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      letter-spacing: -0.01em;
+    }
+    .ledger-time-sep {
+      color: var(--text-tertiary);
+      font-weight: 400;
+    }
+    .ledger-rail-col {
+      position: relative;
+      height: 100%;
+      min-height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ledger-rail-col::before {
+      content: '';
+      position: absolute;
+      top: -4px;
+      bottom: -4px;
+      left: 50%;
+      width: 1.5px;
+      transform: translateX(-50%);
+      background: rgba(128, 128, 128, 0.22);
+      background: color-mix(in srgb, var(--text) 14%, transparent);
+    }
+    .ledger-row:first-child .ledger-rail-col::before {
+      top: 50%;
+    }
+    .ledger-row:last-child .ledger-rail-col::before {
+      bottom: 50%;
+    }
+    .ledger-row:only-child .ledger-rail-col::before {
+      display: none;
+    }
+    .ledger-node {
+      position: relative;
+      z-index: 1;
+      display: block;
+      border-radius: 50%;
+      background: var(--card-bg);
+    }
+    .ledger-node.is-study {
+      width: 8px;
+      height: 8px;
+      background: var(--primary);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, var(--card-bg));
+    }
+    .ledger-node.is-break {
+      width: 6px;
+      height: 6px;
+      border: 1.5px solid var(--text-tertiary);
+      background: var(--card-bg);
+    }
+    .card-actual .ledger-node.is-break {
+      border-color: var(--warning);
+    }
+
+    .ledger-block-col {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+      padding: 7px 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(128, 128, 128, 0.16);
+      border-color: color-mix(in srgb, var(--text) 10%, transparent);
+      background: rgba(128, 128, 128, 0.04);
+      background: color-mix(in srgb, var(--text) 3.5%, var(--card-bg));
+      transition: border-color 180ms var(--ease-out), background 180ms var(--ease-out);
+    }
+    .ledger-row-study:hover .ledger-block-col {
+      border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+      background: color-mix(in srgb, var(--primary) 5%, var(--card-bg));
+    }
+    .ledger-block-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ledger-block-duration {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .ledger-row-break .ledger-time-col {
+      font-size: 10.5px;
+      color: var(--text-tertiary);
+    }
+    .ledger-row-break .ledger-block-col {
+      padding: 4px 11px;
+      background: transparent;
+      border-style: dashed;
+      border-color: color-mix(in srgb, var(--text) 12%, transparent);
+    }
+    .ledger-row-break .ledger-block-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .ledger-row-break .ledger-block-duration {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+    }
+    .card-actual .ledger-row-break .ledger-block-duration {
+      color: var(--warning);
+    }
+
+    .ledger-row.is-shadow {
+      opacity: 0.78;
+    }
+    .ledger-row.is-shadow .ledger-block-col {
+      border-style: dashed;
+    }
+    .ledger-row.is-shadow .ledger-node.is-study {
+      background: var(--text-tertiary);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-tertiary) 18%, var(--card-bg));
+    }
+
+    .schedule-status-footer {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid rgba(128, 128, 128, 0.16);
+      border-top-color: color-mix(in srgb, var(--text) 10%, transparent);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .schedule-status-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .schedule-status-text.is-good { color: var(--success); }
+    .schedule-status-text.is-warning { color: var(--warning); }
+    .schedule-status-text.is-bad { color: var(--danger); }
+    .schedule-status-caption {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-tertiary);
+      white-space: nowrap;
+    }
+
+    /* Daily Study Actual panel header, preview banner & KPI footer */
+    .card-actual .actual-day-header {
+      border-bottom: 1px solid rgba(128, 128, 128, 0.15);
+      border-bottom-color: color-mix(in srgb, var(--text) 10%, transparent);
+      padding: 2px 2px 8px;
+      margin-bottom: 10px;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .actual-day-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .actual-day-meta {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .actual-preview-banner {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      padding: 7px 10px;
+      margin-bottom: 9px;
+      border-radius: 8px;
+      border: 1px dashed rgba(128, 128, 128, 0.25);
+      border-color: color-mix(in srgb, var(--text) 16%, transparent);
+      background: color-mix(in srgb, var(--text) 3%, var(--card-bg));
+      text-align: center;
+    }
+
+    .actual-summary-footer {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      width: 100%;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(128, 128, 128, 0.16);
+      border-top-color: color-mix(in srgb, var(--text) 10%, transparent);
+      flex-shrink: 0;
+    }
+    .actual-summary-stat {
+      text-align: center;
+      padding: 0 6px;
+    }
+    .actual-summary-stat + .actual-summary-stat {
+      border-left: 1px solid rgba(128, 128, 128, 0.14);
+      border-left-color: color-mix(in srgb, var(--text) 9%, transparent);
+    }
+    .actual-summary-value {
+      display: block;
+      font-size: 17px;
+      font-weight: 800;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+    }
+    .actual-summary-value.is-primary { color: var(--primary); }
+    .actual-summary-value.is-warning { color: var(--warning); }
+    .actual-summary-label {
+      display: block;
+      margin-top: 2px;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    @media (max-width: 420px) {
+      .ledger-row {
+        grid-template-columns: 82px 14px minmax(0, 1fr);
+        gap: 6px;
+      }
+      .ledger-time-col {
+        font-size: 10.5px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .schedule-goal-fill,
+      .ledger-block-col,
+      .schedule-end-control {
+        transition: none;
+      }
+    }
+
+    /* ============= SAMPLE MERGED DAILY STUDY (SCHEDULE VS ACTUAL) CARD ============= */
+    .card-daily-study-sample .card-header {
+      margin-bottom: 8px;
+    }
+
+    .ds-sample-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      flex-shrink: 0;
+    }
+    .ds-sample-context {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ds-sample-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 8px;
+      background: rgba(128, 128, 128, 0.10);
+      background: color-mix(in srgb, var(--text) 7%, var(--card-bg));
+      border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+      flex-shrink: 0;
+    }
+    .ds-sample-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      line-height: 1.2;
+      transition: background 160ms var(--ease-out), color 160ms var(--ease-out), transform 90ms var(--ease-out);
+    }
+    .ds-sample-tab:hover:not(:disabled) {
+      transform: none;
+      box-shadow: none;
+      color: var(--text);
+    }
+    .ds-sample-tab.is-active {
+      background: var(--card-bg);
+      color: var(--primary);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10);
+    }
+
+    .ds-sample-summary {
+      background: color-mix(in srgb, var(--primary) 6%, var(--card-bg));
+      border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      flex-shrink: 0;
+    }
+    .ds-sample-summary-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .ds-sample-hero-nums {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+    }
+    .ds-sample-actual-num {
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+    .ds-sample-goal-den {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .ds-sample-pace-meta {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .ds-sample-dual-track {
+      display: flex;
+      height: 5px;
+      width: 100%;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 8px 0 6px;
+      background: color-mix(in srgb, var(--text) 10%, transparent);
+    }
+    .ds-sample-track-actual {
+      height: 100%;
+      background: var(--primary);
+    }
+    .ds-sample-track-planned {
+      height: 100%;
+      background: color-mix(in srgb, var(--primary) 26%, transparent);
+    }
+    .ds-sample-track-legend {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ds-sample-ribbon {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+      background: color-mix(in srgb, var(--text) 2.5%, var(--card-bg));
+      flex-shrink: 0;
+    }
+    .ds-sample-ribbon-row {
+      display: grid;
+      grid-template-columns: 38px minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+    }
+    .ds-sample-ribbon-lbl {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .ds-sample-ribbon-lane {
+      position: relative;
+      height: 8px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--text) 8%, transparent);
+      overflow: hidden;
+    }
+    .ds-seg {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-radius: 999px;
+    }
+    .ds-seg.is-plan {
+      background: color-mix(in srgb, var(--primary) 34%, transparent);
+      border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+      box-sizing: border-box;
+    }
+    .ds-seg.is-actual {
+      background: var(--success);
+    }
+    .ds-seg.is-active {
+      background: var(--primary);
+    }
+
+    .ds-sample-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .ds-sample-body::-webkit-scrollbar {
+      display: none;
+    }
+    .ds-sample-pane {
+      display: none;
+    }
+    .ds-sample-pane.is-active {
+      display: block;
+    }
+
+    .ds-compare-head,
+    .ds-compare-row {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 46px;
+      align-items: center;
+      gap: 8px;
+    }
+    .ds-compare-head {
+      padding: 0 6px 5px;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+      margin-bottom: 4px;
+    }
+    .ds-compare-row {
+      padding: 6px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      font-variant-numeric: tabular-nums;
+      transition: background 160ms var(--ease-out), border-color 160ms var(--ease-out);
+    }
+    .ds-compare-row + .ds-compare-row {
+      margin-top: 2px;
+    }
+    .ds-compare-row:hover {
+      background: color-mix(in srgb, var(--text) 3.5%, var(--card-bg));
+      border-color: color-mix(in srgb, var(--text) 9%, transparent);
+    }
+    .ds-compare-row.is-current {
+      background: color-mix(in srgb, var(--primary) 7%, var(--card-bg));
+      border-color: color-mix(in srgb, var(--primary) 24%, transparent);
+    }
+    .ds-compare-row.is-pending {
+      opacity: 0.65;
+    }
+    .ds-compare-id {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+    .ds-compare-cell {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      line-height: 1.25;
+    }
+    .ds-compare-cell strong {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .ds-compare-cell span {
+      font-size: 10px;
+      color: var(--text-tertiary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ds-muted {
+      color: var(--text-tertiary);
+    }
+    .ds-compare-diff {
+      text-align: right;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .ds-compare-diff.is-good { color: var(--success); }
+    .ds-compare-diff.is-warn { color: var(--warning); }
+    .ds-compare-diff.is-live { color: var(--primary); }
+    .ds-compare-diff.is-muted { color: var(--text-tertiary); font-weight: 600; }
+
+
 
