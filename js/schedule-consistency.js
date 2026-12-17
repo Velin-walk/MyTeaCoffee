@@ -422,6 +422,7 @@
       const compareEl = document.getElementById('dsPaneCompare');
       if (compareEl) {
         const benchmarkBlockHrs = recommendSessions(goalVal).studyDuration || 1;
+        const benchmarkLabel = formatStudyLedgerDuration(benchmarkBlockHrs);
         const rows = [];
         let rowNum = 1;
 
@@ -441,7 +442,8 @@
           rows.push(`
             <div class="ds-compare-row">
               <span class="ds-compare-id">S${rowNum++}</span>
-              <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(benchmarkBlockHrs)}</strong><span>Target block</span></div>
+              <span class="ds-compare-target">${benchmarkLabel}</span>
+              <div class="ds-compare-cell"><span class="ds-muted">&mdash;</span></div>
               <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(sess.hrs)}</strong><span>${startStr}&ndash;${endStr}</span></div>
               <span class="ds-compare-diff ${diffClass}">${diffText}</span>
             </div>`);
@@ -451,7 +453,8 @@
           rows.push(`
             <div class="ds-compare-row is-current">
               <span class="ds-compare-id">S${rowNum++}</span>
-              <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(benchmarkBlockHrs)}</strong><span>In progress</span></div>
+              <span class="ds-compare-target">${benchmarkLabel}</span>
+              <div class="ds-compare-cell"><span class="ds-muted">Now</span></div>
               <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(liveSession.hrs)}</strong><span>${formatDecimalClock(liveSession.start)}&ndash;now</span></div>
               <span class="ds-compare-diff is-live">Live</span>
             </div>`);
@@ -463,6 +466,7 @@
             rows.push(`
               <div class="ds-compare-row is-pending">
                 <span class="ds-compare-id">S${rowNum++}</span>
+                <span class="ds-compare-target">${benchmarkLabel}</span>
                 <div class="ds-compare-cell"><strong>${formatStudyLedgerDuration(blk.duration)}</strong><span>${formatClockDate(blk.start)}&ndash;${formatClockDate(blk.end)}</span></div>
                 <div class="ds-compare-cell"><span class="ds-muted">&mdash;</span></div>
                 <span class="ds-compare-diff is-muted">${paceTag}</span>
@@ -474,6 +478,7 @@
           compareEl.innerHTML = `
             <div class="ds-compare-head">
               <span></span>
+              <span>Target</span>
               <span>Schedule</span>
               <span>Actual</span>
               <span style="text-align:right;">Pace</span>
@@ -485,7 +490,7 @@
         }
       }
 
-      // Pane 2: Planned Schedule Timeline
+      // Pane 2: Planned Schedule Timeline (1 compact row per session)
       const schedulePaneEl = document.getElementById('dsPaneSchedule');
       if (schedulePaneEl) {
         if (!isToday) {
@@ -500,18 +505,26 @@
               <span class="schedule-status-caption">Ultradian cycles</span>
             </div>`;
         } else {
-          const schedRows = plan.schedule.map((item, idx) => {
-            const isStudy = item.type === 'study';
-            return `
-              <div class="ledger-row ${isStudy ? 'ledger-row-study' : 'ledger-row-break'} schedule-row" style="--stagger-i:${Math.min(idx, 10)};">
+          const schedRowsList = [];
+          let schedRowIdx = 0;
+          for (let i = 0; i < plan.schedule.length; i++) {
+            const item = plan.schedule[i];
+            if (item.type !== 'study') continue;
+            const nextItem = plan.schedule[i + 1];
+            const breakHtml = (nextItem && nextItem.type === 'break')
+              ? `<span class="ledger-block-break">+${formatStudyLedgerDuration(nextItem.duration)} brk</span>`
+              : '';
+            schedRowsList.push(`
+              <div class="ledger-row ledger-row-study schedule-row" style="--stagger-i:${Math.min(schedRowIdx++, 10)};">
                 <div class="ledger-time-col">${formatClockDate(item.start)} <span class="ledger-time-sep">&ndash;</span> ${formatClockDate(item.end)}</div>
-                <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node ${isStudy ? 'is-study' : 'is-break'}"></span></div>
+                <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-study"></span></div>
                 <div class="ledger-block-col">
                   <span class="ledger-block-title">${item.label}</span>
-                  <span class="ledger-block-duration">${formatStudyLedgerDuration(item.duration)}</span>
+                  <span class="ledger-block-meta">${breakHtml}<span class="ledger-block-duration">${formatStudyLedgerDuration(item.duration)}</span></span>
                 </div>
-              </div>`;
-          }).join('');
+              </div>`);
+          }
+          const schedRows = schedRowsList.join('');
 
           let statusClass = 'is-good';
           let statusIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -531,7 +544,7 @@
         }
       }
 
-      // Pane 3: Actual Logged Timeline
+      // Pane 3: Actual Logged Timeline (1 compact row per session)
       const actualPaneEl = document.getElementById('dsPaneActual');
       if (actualPaneEl) {
         if (sessionsForBreaks.length === 0) {
@@ -546,34 +559,26 @@
             const startStr = formatDecimalClock(sess.start);
             const endStr = sess.isLive ? 'now' : formatDecimalClock(sess.start + sess.hrs);
             const title = sess.isLive ? `Session ${idx + 1} (Live)` : `Session ${idx + 1}`;
-            actRows += `
-              <div class="ledger-row ledger-row-study actual-session-row" style="--stagger-i:${Math.min(idx, 10)};">
-                <div class="ledger-time-col">${startStr} <span class="ledger-time-sep">&ndash;</span> ${endStr}</div>
-                <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-study"></span></div>
-                <div class="ledger-block-col">
-                  <span class="ledger-block-title">${title}</span>
-                  <span class="ledger-block-duration">${formatStudyLedgerDuration(sess.hrs)}</span>
-                </div>
-              </div>`;
-
+            let breakHtml = '';
             if (idx < sessionsForBreaks.length - 1) {
               const nextSess = sessionsForBreaks[idx + 1];
               const gap = nextSess.start - (sess.start + sess.hrs);
               if (gap > 0 && gap < 6) {
                 const breakMin = Math.round(gap * 60);
                 if (breakMin > 0) {
-                  actRows += `
-                    <div class="ledger-row ledger-row-break actual-session-row" style="--stagger-i:${Math.min(idx, 10)};">
-                      <div class="ledger-time-col">${formatDecimalClock(sess.start + sess.hrs)} <span class="ledger-time-sep">&ndash;</span> ${formatDecimalClock(nextSess.start)}</div>
-                      <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-break"></span></div>
-                      <div class="ledger-block-col">
-                        <span class="ledger-block-title">Break</span>
-                        <span class="ledger-block-duration">${breakMin}m</span>
-                      </div>
-                    </div>`;
+                  breakHtml = `<span class="ledger-block-break">+${breakMin}m brk</span>`;
                 }
               }
             }
+            actRows += `
+              <div class="ledger-row ledger-row-study actual-session-row" style="--stagger-i:${Math.min(idx, 10)};">
+                <div class="ledger-time-col">${startStr} <span class="ledger-time-sep">&ndash;</span> ${endStr}</div>
+                <div class="ledger-rail-col" aria-hidden="true"><span class="ledger-node is-study"></span></div>
+                <div class="ledger-block-col">
+                  <span class="ledger-block-title">${title}</span>
+                  <span class="ledger-block-meta">${breakHtml}<span class="ledger-block-duration">${formatStudyLedgerDuration(sess.hrs)}</span></span>
+                </div>
+              </div>`;
           });
           actualPaneEl.innerHTML = `<div class="ledger-timeline">${actRows}</div>`;
         }
