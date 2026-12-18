@@ -520,19 +520,39 @@
 
     /* Forest Summary & Planted Forest Container */
     .my-forest-card {
-      width: 100%;
+      width: var(--forest-screen-w, 100%);
+      max-width: none;
+      margin-left: calc(50% - var(--forest-screen-w, 100%) / 2);
+      margin-right: calc(50% - var(--forest-screen-w, 100%) / 2);
       box-sizing: border-box;
       background: var(--card-bg);
       border: 1px solid var(--border-color);
-      border-radius: 16px;
-      padding: 12px;
+      border-left: none;
+      border-right: none;
+      border-radius: 0;
+      padding: 12px 0 0;
       display: flex;
       flex-direction: column;
       gap: 12px;
     }
 
     body.is-fullscreen .my-forest-card {
-      border-radius: 12px;
+      border-radius: 0;
+    }
+
+    .my-forest-card > .forest-stats-grid,
+    .my-forest-card > .forest-toolbar {
+      margin-left: 14px;
+      margin-right: 14px;
+      width: auto;
+    }
+
+    .my-forest-card > .forest-grid-canvas,
+    .my-forest-card > .forest-grid-plots {
+      border-radius: 0;
+      border-left: none;
+      border-right: none;
+      margin: 0;
     }
 
     .forest-stats-grid {
@@ -669,8 +689,13 @@
         padding: 0 9px;
       }
       .my-forest-card {
-        padding: 10px;
+        padding: 10px 0 0;
         gap: 10px;
+      }
+      .my-forest-card > .forest-stats-grid,
+      .my-forest-card > .forest-toolbar {
+        margin-left: 10px;
+        margin-right: 10px;
       }
     }
 

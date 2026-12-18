@@ -2218,9 +2218,81 @@
     });
   }
 
+  function detectDeviceScreenMetrics() {
+    const docEl = typeof document !== 'undefined' ? document.documentElement : null;
+    const winW = typeof window !== 'undefined' ? window.innerWidth : 0;
+    const winH = typeof window !== 'undefined' ? window.innerHeight : 0;
+    const clientW = docEl ? docEl.clientWidth : 0;
+    const clientH = docEl ? docEl.clientHeight : 0;
+    const screenW = clientW || winW || (typeof screen !== 'undefined' ? screen.width : 0) || 1024;
+    const screenH = winH || clientH || (typeof screen !== 'undefined' ? screen.height : 0) || 768;
+    return { width: screenW, height: screenH };
+  }
+
+  function syncForestScreenVars(metrics) {
+    const screen = metrics || detectDeviceScreenMetrics();
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.style) {
+      document.documentElement.style.setProperty('--forest-screen-w', `${screen.width}px`);
+      document.documentElement.style.setProperty('--forest-screen-h', `${screen.height}px`);
+    }
+    return screen;
+  }
+
+  function computeFullScreenIslandWidth(availW, availH, svgW, svgH) {
+    const aspect = svgH > 0 ? (svgW / svgH) : 1.1;
+    return Math.max(240, Math.floor(Math.min(availW, availH * aspect)));
+  }
+
+  function applyScreenSizeToStage(container, state, geom) {
+    if (!container || !geom) return;
+    const screen = syncForestScreenVars();
+    const toolbar = container.querySelector('.iso-stage-toolbar');
+    const viewport = container.querySelector('.iso-stage-viewport');
+    const scaler = container.querySelector('.iso-island-scaler');
+    const inspector = container.querySelector('.iso-inspector-bar');
+    if (!viewport || !scaler) return;
+
+    const toolbarH = toolbar ? toolbar.offsetHeight : 56;
+    const inspectorH = inspector ? inspector.offsetHeight : 48;
+    const targetViewportH = Math.max(260, screen.height - toolbarH - inspectorH);
+    viewport.style.height = `${targetViewportH}px`;
+
+    const vpStyle = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(viewport) : null;
+    const padX = vpStyle ? (parseFloat(vpStyle.paddingLeft) || 0) + (parseFloat(vpStyle.paddingRight) || 0) : 24;
+    const padY = vpStyle ? (parseFloat(vpStyle.paddingTop) || 0) + (parseFloat(vpStyle.paddingBottom) || 0) : 20;
+    const availW = Math.max(240, (viewport.clientWidth || screen.width) - padX);
+    const availH = Math.max(200, targetViewportH - padY);
+    const fitWidth = computeFullScreenIslandWidth(availW, availH, geom.svgW, geom.svgH);
+
+    scaler.style.width = `${fitWidth}px`;
+    scaler.style.maxWidth = 'none';
+    applyCameraTransform(container, state);
+  }
+
+  syncForestScreenVars();
+
   function bindContainerInteractions(container, state) {
     if (state.eventsBound) return;
     state.eventsBound = true;
+
+    if (typeof window !== 'undefined') {
+      const onViewportResize = () => {
+        if (typeof document !== 'undefined' && !document.contains(container)) return;
+        if (state.resizeRaf) cancelAnimationFrame(state.resizeRaf);
+        state.resizeRaf = requestAnimationFrame(() => {
+          state.resizeRaf = 0;
+          syncForestScreenVars();
+          if (state.latestGeom) {
+            applyScreenSizeToStage(container, state, state.latestGeom);
+          }
+        });
+      };
+      window.addEventListener('resize', onViewportResize);
+      window.addEventListener('orientationchange', onViewportResize);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('fullscreenchange', onViewportResize);
+      }
+    }
 
     container.addEventListener('mousedown', () => {
       state.scrollZoomActive = true;
@@ -2523,6 +2595,7 @@
     const N = computeGridSize(items.length);
     const geom = computePlatformGeometry(N, items, state, false);
     state.tilePtsByIdx = geom.tilePtsByIdx;
+    state.latestGeom = geom;
 
     const plantOverlays = geom.pinPositions.map((p) => {
       const item = p.item;
@@ -2551,12 +2624,14 @@
 
     const inspectorHtml = buildInspectorHtml(geom.orderedItems, state.selectedIdx);
 
-    const baseWidth = Math.max(540, Math.round(geom.svgW));
+    const screen = syncForestScreenVars();
+    const initViewportH = Math.max(260, screen.height - 56 - 48);
+    const initFitWidth = computeFullScreenIslandWidth(Math.max(240, screen.width - 24), Math.max(200, initViewportH - 20), geom.svgW, geom.svgH);
     const zoomPct = Math.round(state.zoom * 100);
     const effectiveMode = getEffectiveMode(state);
     const viewportTouchAction = (effectiveMode === 'pan' || state.zoom > 1.02) ? 'none' : 'pan-y';
     const viewportCursor = effectiveMode === 'pan' ? 'move' : 'grab';
-    const scalerStyle = `width:100%;max-width:${baseWidth}px;transform:translate3d(${state.panX.toFixed(2)}px, ${state.panY.toFixed(2)}px, 0) scale(${state.zoom.toFixed(4)});transform-origin:50% 50%;`;
+    const scalerStyle = `width:${initFitWidth}px;max-width:none;transform:translate3d(${state.panX.toFixed(2)}px, ${state.panY.toFixed(2)}px, 0) scale(${state.zoom.toFixed(4)});transform-origin:50% 50%;`;
 
     container.innerHTML = `
       <div class="iso-forest-stage" data-empty="${geom.orderedItems.length === 0 ? 'true' : 'false'}">
@@ -2646,6 +2721,7 @@
       });
     });
     state.pinByIdx = pinByIdx;
+    applyScreenSizeToStage(container, state, geom);
   }
 
   function adjustDioramaZoom(container, delta, items) {

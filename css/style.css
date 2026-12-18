@@ -1745,7 +1745,6 @@
       .nepal-forest-tab {
         margin: 6px auto 24px;
         padding: 0 10px;
-        overflow-x: hidden;
       }
       .forest-study-topbar {
         padding: 10px 12px;
@@ -2141,18 +2140,34 @@
     }
 
     .my-forest-section {
-      width: 100%;
+      width: var(--forest-screen-w, 100%);
+      max-width: none;
+      margin-left: calc(50% - var(--forest-screen-w, 100%) / 2);
+      margin-right: calc(50% - var(--forest-screen-w, 100%) / 2);
       box-sizing: border-box;
       background: var(--card-bg);
       border: 1px solid var(--input-border);
-      border-radius: 8px;
-      padding: 14px 16px;
+      border-left: none;
+      border-right: none;
+      border-radius: 0;
+      padding: 14px 0 0;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
       margin-bottom: 24px;
     }
     .nepal-forest-tab.fullscreen-mode .my-forest-section {
-      width: 100%;
-      padding: 14px 16px;
+      width: var(--forest-screen-w, 100%);
+      padding: 14px 0 0;
+    }
+    .my-forest-section > .forest-stats-banner,
+    .my-forest-section > .forest-filter-bar {
+      margin-left: 16px;
+      margin-right: 16px;
+      width: auto;
+    }
+    .my-forest-section > .forest-grid-canvas {
+      border-radius: 0;
+      border-left: none;
+      border-right: none;
     }
     .forest-stats-banner {
       display: grid;
@@ -2179,7 +2194,12 @@
     }
     @media (max-width: 650px) {
       .my-forest-section {
-        padding: 12px;
+        padding: 12px 0 0;
+      }
+      .my-forest-section > .forest-stats-banner,
+      .my-forest-section > .forest-filter-bar {
+        margin-left: 12px;
+        margin-right: 12px;
       }
       .forest-stats-banner {
         grid-template-columns: repeat(2, minmax(0, 1fr));
