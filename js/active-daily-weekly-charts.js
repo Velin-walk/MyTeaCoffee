@@ -191,12 +191,16 @@ function _buildStonePebblePath(x, y, width, height, seedKey, prevCenterBias) {
   return { d: d + ' Z', centerBias: horizPos };
 }
 
-function applyStonePebbleColumnBars(chart, containerEl, animDuration = 260) {
+function applyStonePebbleColumnBars(chart, containerEl) {
   if (!chart || !containerEl || typeof google === 'undefined' || !google.visualization) return;
   let applied = false;
-  let fallbackTimer = null;
   let svgObserver = null;
+  let isMutating = false;
+  let activeDefs = null;
+  let activeSheenId = null;
+  let activeOverlayGroup = null;
   const stoneRegistry = [];
+  const svgNS = 'http://www.w3.org/2000/svg';
 
   const isVisibleSessionRect = (rect, svgBoxWidth, svgBoxHeight) => {
     if (!rect || rect.closest('defs') || rect.closest('clipPath') || rect.closest('.weekly-pebble-overlay')) return null;
@@ -216,7 +220,7 @@ function applyStonePebbleColumnBars(chart, containerEl, animDuration = 260) {
     const width = parseFloat(rect.getAttribute('width'));
     const height = parseFloat(rect.getAttribute('height'));
     if ([x, y, width, height].some(isNaN)) return null;
-    if (width <= 2 || height <= 1.8) return null;
+    if (width <= 2 || height <= 1.2) return null;
     if (width > svgBoxWidth * 0.35 || (width > svgBoxWidth * 0.5 && height > svgBoxHeight * 0.5)) return null;
     const numOpacity = parseFloat(fillOpacity);
     return {
@@ -230,49 +234,150 @@ function applyStonePebbleColumnBars(chart, containerEl, animDuration = 260) {
     };
   };
 
-  const syncHoverRects = (svg) => {
-    if (!svg || stoneRegistry.length === 0) return;
-    const svgBoxWidth = parseFloat(svg.getAttribute('width')) || containerEl.clientWidth || 600;
-    const svgBoxHeight = parseFloat(svg.getAttribute('height')) || containerEl.clientHeight || 400;
-    const rects = Array.from(svg.querySelectorAll('g[clip-path] rect'));
-    rects.forEach(rect => {
-      if (rect.dataset.pebbleApplied === '1') return;
-      const info = isVisibleSessionRect(rect, svgBoxWidth, svgBoxHeight);
-      if (!info) return;
-      const cx = info.x + info.width / 2;
-      const cy = info.y + info.height / 2;
-      let match = null;
-      let bestDist = Infinity;
-      for (let i = 0; i < stoneRegistry.length; i++) {
-        const s = stoneRegistry[i];
-        const dx = Math.abs(cx - s.cx);
-        const dy = Math.abs(cy - s.cy);
-        if (dx <= 4 && dy <= 4 && Math.abs(info.width - s.width) <= 6 && Math.abs(info.height - s.height) <= 6) {
-          const dist = dx + dy;
-          if (dist < bestDist) {
-            bestDist = dist;
-            match = s;
-          }
+  const isHoverOutlineRect = (rect, svgBoxWidth, svgBoxHeight) => {
+    if (!rect || rect.closest('defs') || rect.closest('clipPath') || rect.closest('.weekly-pebble-overlay')) return null;
+    const attrFill = (rect.getAttribute('fill') || '').trim().toLowerCase();
+    const computedStyle = window.getComputedStyle(rect);
+    const computedFill = (computedStyle.fill || '').trim().toLowerCase();
+    const isNoFill = (
+      attrFill === 'none' || attrFill === 'transparent' ||
+      computedFill === 'none' || computedFill === 'rgba(0, 0, 0, 0)' || computedFill === 'transparent'
+    );
+    if (!isNoFill) return null;
+    const attrStroke = (rect.getAttribute('stroke') || '').trim().toLowerCase();
+    const computedStroke = (computedStyle.stroke || '').trim().toLowerCase();
+    if (
+      (!attrStroke || attrStroke === 'none' || attrStroke === 'transparent') &&
+      (!computedStroke || computedStroke === 'none' || computedStroke === 'rgba(0, 0, 0, 0)' || computedStroke === 'transparent')
+    ) {
+      return null;
+    }
+    const x = parseFloat(rect.getAttribute('x'));
+    const y = parseFloat(rect.getAttribute('y'));
+    const width = parseFloat(rect.getAttribute('width'));
+    const height = parseFloat(rect.getAttribute('height'));
+    if ([x, y, width, height].some(isNaN)) return null;
+    if (width <= 2 || height <= 1.2) return null;
+    if (width > svgBoxWidth * 0.35 || (width > svgBoxWidth * 0.5 && height > svgBoxHeight * 0.5)) return null;
+    return { rect, x, y, width, height };
+  };
+
+  const findMatchingStone = (info) => {
+    const cx = info.x + info.width / 2;
+    const cy = info.y + info.height / 2;
+    let match = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < stoneRegistry.length; i++) {
+      const s = stoneRegistry[i];
+      const dx = Math.abs(cx - s.cx);
+      const dy = Math.abs(cy - s.cy);
+      if (dx <= 4 && dy <= 4 && Math.abs(info.width - s.width) <= 6 && Math.abs(info.height - s.height) <= 6) {
+        const dist = dx + dy;
+        if (dist < bestDist) {
+          bestDist = dist;
+          match = s;
         }
       }
-      if (match) {
-        rect.setAttribute('clip-path', `url(#${match.clipId})`);
-        rect.dataset.pebbleApplied = '1';
-      }
+    }
+    return match;
+  };
+
+  const applyClipIfNeeded = (rect, clipId) => {
+    const targetClip = `url(#${clipId})`;
+    if (rect.getAttribute('clip-path') !== targetClip) {
+      rect.setAttribute('clip-path', targetClip);
+    }
+    if (rect.dataset.pebbleApplied !== '1') rect.dataset.pebbleApplied = '1';
+    if (rect.dataset.pebbleClipId !== clipId) rect.dataset.pebbleClipId = clipId;
+  };
+
+  const createPebbleForItem = (item, seedKey, prevBias) => {
+    const pebble = _buildStonePebblePath(item.x, item.y, item.width, item.height, seedKey, prevBias);
+
+    const clipId = `weekly-pebble-${++_pebbleClipSeq}`;
+    const clipPath = document.createElementNS(svgNS, 'clipPath');
+    clipPath.setAttribute('id', clipId);
+    const clipShape = document.createElementNS(svgNS, 'path');
+    clipShape.setAttribute('d', pebble.d);
+    clipPath.appendChild(clipShape);
+    activeDefs.appendChild(clipPath);
+
+    applyClipIfNeeded(item.rect, clipId);
+
+    stoneRegistry.push({
+      clipId,
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      cx: item.x + item.width / 2,
+      cy: item.y + item.height / 2
     });
+
+    if (activeOverlayGroup && activeSheenId) {
+      const accent = document.createElementNS(svgNS, 'path');
+      accent.setAttribute('d', pebble.d);
+      accent.setAttribute('fill', `url(#${activeSheenId})`);
+      if (item.fillOpacity < 0.85) {
+        accent.setAttribute('stroke', item.fill && item.fill !== 'none' ? item.fill : '#3B82F6');
+        accent.setAttribute('stroke-opacity', '0.58');
+        accent.setAttribute('stroke-width', '1.15');
+      } else {
+        accent.setAttribute('stroke', 'rgba(15, 23, 42, 0.10)');
+        accent.setAttribute('stroke-width', '0.7');
+      }
+      activeOverlayGroup.appendChild(accent);
+    }
+
+    return pebble.centerBias;
+  };
+
+  const syncHoverRects = (svg) => {
+    if (!svg || !activeDefs || isMutating) return;
+    isMutating = true;
+    try {
+      const svgBoxWidth = parseFloat(svg.getAttribute('width')) || containerEl.clientWidth || 600;
+      const svgBoxHeight = parseFloat(svg.getAttribute('height')) || containerEl.clientHeight || 400;
+      const rects = Array.from(svg.querySelectorAll('g[clip-path] rect'));
+      rects.forEach(rect => {
+        const info = isVisibleSessionRect(rect, svgBoxWidth, svgBoxHeight);
+        if (info) {
+          const match = findMatchingStone(info);
+          if (match) {
+            applyClipIfNeeded(rect, match.clipId);
+          } else {
+            const seedKey = `wlate-${Math.round(info.x)}-${Math.round(info.y)}-${Math.round(info.width)}x${Math.round(info.height)}-${info.fill}`;
+            createPebbleForItem(info, seedKey, null);
+          }
+          return;
+        }
+        const outline = isHoverOutlineRect(rect, svgBoxWidth, svgBoxHeight);
+        if (outline && findMatchingStone(outline)) {
+          if (rect.getAttribute('stroke') !== 'none') {
+            rect.setAttribute('stroke', 'none');
+          }
+        }
+      });
+    } finally {
+      isMutating = false;
+    }
   };
 
   const convertBarsToPebbles = () => {
-    if (applied) return;
     const svg = containerEl.querySelector('svg');
     if (!svg) return;
+    if (applied) {
+      syncHoverRects(svg);
+      return;
+    }
+    if (isMutating) return;
+
     const rects = Array.from(svg.querySelectorAll('g[clip-path] rect'));
     const svgBoxWidth = parseFloat(svg.getAttribute('width')) || containerEl.clientWidth || 600;
     const svgBoxHeight = parseFloat(svg.getAttribute('height')) || containerEl.clientHeight || 400;
 
     const columnGroups = new Map();
     rects.forEach(rect => {
-      if (rect.dataset.pebbleApplied === '1') return;
       const info = isVisibleSessionRect(rect, svgBoxWidth, svgBoxHeight);
       if (!info) return;
       const xKey = Math.round(info.x / 4) * 4;
@@ -282,122 +387,94 @@ function applyStonePebbleColumnBars(chart, containerEl, animDuration = 260) {
 
     if (columnGroups.size === 0) return;
 
-    const svgNS = 'http://www.w3.org/2000/svg';
-    let defs = svg.querySelector('defs');
-    if (!defs) {
-      defs = document.createElementNS(svgNS, 'defs');
-      svg.insertBefore(defs, svg.firstChild);
-    }
-
-    const sheenId = `weekly-pebble-sheen-${++_pebbleClipSeq}`;
-    const sheenGrad = document.createElementNS(svgNS, 'linearGradient');
-    sheenGrad.setAttribute('id', sheenId);
-    sheenGrad.setAttribute('x1', '15%');
-    sheenGrad.setAttribute('y1', '0%');
-    sheenGrad.setAttribute('x2', '85%');
-    sheenGrad.setAttribute('y2', '100%');
-    [
-      { offset: '0%', color: '#ffffff', opacity: '0.26' },
-      { offset: '42%', color: '#ffffff', opacity: '0.02' },
-      { offset: '100%', color: '#0f172a', opacity: '0.13' }
-    ].forEach(st => {
-      const stop = document.createElementNS(svgNS, 'stop');
-      stop.setAttribute('offset', st.offset);
-      stop.setAttribute('stop-color', st.color);
-      stop.setAttribute('stop-opacity', st.opacity);
-      sheenGrad.appendChild(stop);
-    });
-    defs.appendChild(sheenGrad);
-
-    const sortedCols = Array.from(columnGroups.entries()).sort((a, b) => a[0] - b[0]);
-    const sampleBarRect = sortedCols[0] && sortedCols[0][1] && sortedCols[0][1][0] ? sortedCols[0][1][0].rect : null;
-    const barClipGroup = sampleBarRect ? sampleBarRect.closest('g[clip-path]') : svg.querySelector('g[clip-path]');
-
-    let overlayGroup = null;
-    if (barClipGroup) {
-      overlayGroup = document.createElementNS(svgNS, 'g');
-      overlayGroup.setAttribute('class', 'weekly-pebble-overlay');
-      overlayGroup.setAttribute('pointer-events', 'none');
-      // Place accents above bars but beneath annotation labels if possible
-      const childGroups = Array.from(barClipGroup.children);
-      const textGroup = childGroups.find(g => g.tagName === 'g' && g.querySelector('text'));
-      if (textGroup) {
-        barClipGroup.insertBefore(overlayGroup, textGroup);
-      } else {
-        barClipGroup.appendChild(overlayGroup);
+    isMutating = true;
+    try {
+      activeDefs = svg.querySelector('defs');
+      if (!activeDefs) {
+        activeDefs = document.createElementNS(svgNS, 'defs');
+        svg.insertBefore(activeDefs, svg.firstChild);
       }
-    }
 
-    sortedCols.forEach(([, group], colIdx) => {
-      // Sort bottom-to-top (largest y first) so stacked pebbles alternate naturally upward
-      group.sort((a, b) => b.y - a.y);
-      let prevBias = null;
-      group.forEach((item, segIdx) => {
-        const seedKey = `wcol${colIdx}-seg${segIdx}-${Math.round(item.width)}x${Math.round(item.height)}-${item.fill}`;
-        const pebble = _buildStonePebblePath(item.x, item.y, item.width, item.height, seedKey, prevBias);
-        prevBias = pebble.centerBias;
+      activeSheenId = `weekly-pebble-sheen-${++_pebbleClipSeq}`;
+      const sheenGrad = document.createElementNS(svgNS, 'linearGradient');
+      sheenGrad.setAttribute('id', activeSheenId);
+      sheenGrad.setAttribute('x1', '15%');
+      sheenGrad.setAttribute('y1', '0%');
+      sheenGrad.setAttribute('x2', '85%');
+      sheenGrad.setAttribute('y2', '100%');
+      [
+        { offset: '0%', color: '#ffffff', opacity: '0.26' },
+        { offset: '42%', color: '#ffffff', opacity: '0.02' },
+        { offset: '100%', color: '#0f172a', opacity: '0.13' }
+      ].forEach(st => {
+        const stop = document.createElementNS(svgNS, 'stop');
+        stop.setAttribute('offset', st.offset);
+        stop.setAttribute('stop-color', st.color);
+        stop.setAttribute('stop-opacity', st.opacity);
+        sheenGrad.appendChild(stop);
+      });
+      activeDefs.appendChild(sheenGrad);
 
-        const clipId = `weekly-pebble-${++_pebbleClipSeq}`;
-        const clipPath = document.createElementNS(svgNS, 'clipPath');
-        clipPath.setAttribute('id', clipId);
-        const clipShape = document.createElementNS(svgNS, 'path');
-        clipShape.setAttribute('d', pebble.d);
-        clipPath.appendChild(clipShape);
-        defs.appendChild(clipPath);
+      const sortedCols = Array.from(columnGroups.entries()).sort((a, b) => a[0] - b[0]);
+      const sampleBarRect = sortedCols[0] && sortedCols[0][1] && sortedCols[0][1][0] ? sortedCols[0][1][0].rect : null;
+      const barClipGroup = sampleBarRect ? sampleBarRect.closest('g[clip-path]') : svg.querySelector('g[clip-path]');
 
-        item.rect.setAttribute('clip-path', `url(#${clipId})`);
-        item.rect.dataset.pebbleApplied = '1';
+      if (barClipGroup) {
+        activeOverlayGroup = document.createElementNS(svgNS, 'g');
+        activeOverlayGroup.setAttribute('class', 'weekly-pebble-overlay');
+        activeOverlayGroup.setAttribute('pointer-events', 'none');
+        // Place accents above bars but beneath annotation labels if possible
+        const childGroups = Array.from(barClipGroup.children);
+        const textGroup = childGroups.find(g => g.tagName === 'g' && g.querySelector('text'));
+        if (textGroup) {
+          barClipGroup.insertBefore(activeOverlayGroup, textGroup);
+        } else {
+          barClipGroup.appendChild(activeOverlayGroup);
+        }
+      }
 
-        stoneRegistry.push({
-          clipId,
-          x: item.x,
-          y: item.y,
-          width: item.width,
-          height: item.height,
-          cx: item.x + item.width / 2,
-          cy: item.y + item.height / 2
+      sortedCols.forEach(([, group], colIdx) => {
+        // Sort bottom-to-top (largest y first) so stacked pebbles alternate naturally upward
+        group.sort((a, b) => b.y - a.y);
+        let prevBias = null;
+        group.forEach((item, segIdx) => {
+          const seedKey = `wcol${colIdx}-seg${segIdx}-${Math.round(item.width)}x${Math.round(item.height)}-${item.fill}`;
+          prevBias = createPebbleForItem(item, seedKey, prevBias);
         });
+      });
 
-        if (overlayGroup) {
-          const accent = document.createElementNS(svgNS, 'path');
-          accent.setAttribute('d', pebble.d);
-          accent.setAttribute('fill', `url(#${sheenId})`);
-          if (item.fillOpacity < 0.85) {
-            accent.setAttribute('stroke', item.fill && item.fill !== 'none' ? item.fill : '#3B82F6');
-            accent.setAttribute('stroke-opacity', '0.58');
-            accent.setAttribute('stroke-width', '1.15');
-          } else {
-            accent.setAttribute('stroke', 'rgba(15, 23, 42, 0.10)');
-            accent.setAttribute('stroke-width', '0.7');
+      // Suppress any stroke-only angular outline rects that already exist
+      rects.forEach(rect => {
+        const outline = isHoverOutlineRect(rect, svgBoxWidth, svgBoxHeight);
+        if (outline && findMatchingStone(outline)) {
+          rect.setAttribute('stroke', 'none');
+        }
+      });
+
+      applied = true;
+
+      if (typeof MutationObserver !== 'undefined' && !svgObserver) {
+        svgObserver = new MutationObserver(() => {
+          if (!svg.isConnected) {
+            svgObserver.disconnect();
+            return;
           }
-          overlayGroup.appendChild(accent);
-        }
-      });
-    });
-
-    applied = true;
-    if (fallbackTimer) {
-      clearTimeout(fallbackTimer);
-      fallbackTimer = null;
-    }
-
-    if (typeof MutationObserver !== 'undefined' && !svgObserver) {
-      svgObserver = new MutationObserver(() => {
-        if (!svg.isConnected) {
-          svgObserver.disconnect();
-          return;
-        }
-        syncHoverRects(svg);
-      });
-      svgObserver.observe(barClipGroup || svg, { childList: true, subtree: true });
+          syncHoverRects(svg);
+        });
+        svgObserver.observe(svg, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['clip-path', 'x', 'y', 'width', 'height', 'fill', 'stroke']
+        });
+      }
+    } finally {
+      isMutating = false;
     }
   };
 
+  google.visualization.events.addListener(chart, 'ready', convertBarsToPebbles);
   google.visualization.events.addListener(chart, 'animationfinish', convertBarsToPebbles);
-  google.visualization.events.addListener(chart, 'ready', () => {
-    if (fallbackTimer) clearTimeout(fallbackTimer);
-    fallbackTimer = setTimeout(convertBarsToPebbles, animDuration + 100);
-  });
 }
 
 function _formatShortHours(decimalHours) {
@@ -423,7 +500,7 @@ function _buildActiveHoursChartDataForDay(sessions, isShadowActive, fromHour, to
   const chartData = [['Hour', 'Hours', { role: 'style' }]];
   const barCount = Math.max(1, toHour - fromHour);
   for (let h = fromHour; h < toHour; h++) {
-    const hrs = parseFloat((hourlyStudy[h] || 0).toFixed(1));
+    const hrs = Math.min(1, parseFloat((hourlyStudy[h] || 0).toFixed(1)));
     const colorStyle = isShadowActive
       ? (hrs > 0 ? 'rgba(252, 76, 2, 0.45)' : 'rgba(0,0,0,0.06)')
       : (hrs > 0 ? '#FC4C02' : 'rgba(0,0,0,0.1)');
@@ -452,20 +529,9 @@ function renderActiveHoursCards(dayGroups) {
     const isShadowActive = (!merged || merged.length === 0);
     const activeSessions = isShadowActive ? getShadowSessionsForDay() : merged;
 
-    let minHour = 24, maxHour = 0;
-    activeSessions.forEach(sess => {
-      if (typeof sess.hrs !== 'number' || sess.hrs <= 0) return;
-      minHour = Math.min(minHour, Math.floor(sess.start));
-      maxHour = Math.max(maxHour, Math.ceil(sess.start + sess.hrs));
-    });
-    if (minHour === 24) { minHour = 8; maxHour = 18; }
-
-    const amEnd = Math.max(minHour + 1, Math.min(maxHour, 12));
-    const pmStart = Math.min(18, Math.max(minHour, 12));
-    const pmEnd = Math.max(pmStart + 1, maxHour);
     const label = day.isToday ? `Today · ${day.displayDate}` : `${day.displayDate}${day.dayOfWeek ? ' · ' + day.dayOfWeek : ''}`;
 
-    return { label, activeSessions, isShadowActive, minHour, amEnd, pmStart, pmEnd, drawnAM: false, drawnPM: false };
+    return { label, activeSessions, isShadowActive, drawnAM: false, drawnPM: false };
   });
 
   amEl.innerHTML = preparedDays.map((d, idx) => `
@@ -494,8 +560,8 @@ function renderActiveHoursCards(dayGroups) {
       legend: 'none',
       backgroundColor: 'transparent',
       chartArea: { left: 30, top: 12, right: 5, bottom: 22, width: '92%', height: '74%' },
-      bar: { groupWidth: barCount > 8 ? '55%' : '70%' },
-      vAxis: { textPosition: 'none', gridlines: { color: 'rgba(0,0,0,0.04)' }, baselineColor: 'transparent' },
+      bar: { groupWidth: '60%' },
+      vAxis: { textPosition: 'none', viewWindow: { min: 0, max: 1 }, gridlines: { color: 'rgba(0,0,0,0.04)' }, baselineColor: 'transparent' },
       hAxis: { textStyle: { fontSize: 8, color: themeColors.text }, slantedText: barCount > 6, slantedTextAngle: 30, showTextEvery: barCount > 10 ? 2 : 1, gridlines: { color: 'transparent' } },
       animation: { startup: true, duration: 260, easing: 'out' }
     });
@@ -517,14 +583,14 @@ function renderActiveHoursCards(dayGroups) {
           const canvas = amPanels[i].querySelector('.active-hours-panel-canvas');
           if (canvas && canvas.clientWidth >= 30) {
             d.drawnAM = true;
-            drawSinglePanel(canvas, d.activeSessions, d.isShadowActive, d.minHour, d.amEnd);
+            drawSinglePanel(canvas, d.activeSessions, d.isShadowActive, 0, 12);
           }
         }
         if (!d.drawnPM && pmPanels[i]) {
           const canvas = pmPanels[i].querySelector('.active-hours-panel-canvas');
           if (canvas && canvas.clientWidth >= 30) {
             d.drawnPM = true;
-            drawSinglePanel(canvas, d.activeSessions, d.isShadowActive, d.pmStart, d.pmEnd);
+            drawSinglePanel(canvas, d.activeSessions, d.isShadowActive, 12, 24);
           }
         }
       }
@@ -975,11 +1041,10 @@ async function loadActiveHoursChart() {
             alwaysOutside: true,
             textStyle: { fontSize: 10, bold: true, color: themeColors.primary },
             stem: { color: 'transparent', length: 0 }
-          },
-          animation: { startup: true, duration: 260, easing: 'out' }
+          }
         };
         const chart = new google.visualization.ColumnChart(chartEl);
-        applyStonePebbleColumnBars(chart, chartEl, 260);
+        applyStonePebbleColumnBars(chart, chartEl);
         chart.draw(chartData, options);
       };
 
