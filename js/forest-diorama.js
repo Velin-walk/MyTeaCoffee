@@ -1597,6 +1597,121 @@
   }
 
 
+  function getPlantDayKey(item) {
+    const ts = item && item.timestamp != null ? Number(item.timestamp) : NaN;
+    if (!Number.isFinite(ts) || ts <= 0) return 'unknown';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return 'unknown';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function findBestClusterSlots(N, k, freeKeySet) {
+    if (k <= 0 || freeKeySet.size === 0) return [];
+    const targetCount = Math.min(k, freeKeySet.size);
+    if (targetCount === 1) {
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          if (freeKeySet.has(`${r},${c}`)) return [{ r, c }];
+        }
+      }
+      return [];
+    }
+
+    // Build 2D prefix sum of currently free tiles for O(1) rectangle availability checks
+    const stride = N + 1;
+    const pref = new Int32Array(stride * stride);
+    for (let r = 0; r < N; r++) {
+      let rowSum = 0;
+      for (let c = 0; c < N; c++) {
+        rowSum += freeKeySet.has(`${r},${c}`) ? 1 : 0;
+        pref[(r + 1) * stride + (c + 1)] = pref[r * stride + (c + 1)] + rowSum;
+      }
+    }
+
+    const countFree = (r0, c0, h, w) => {
+      const r1 = r0 + h;
+      const c1 = c0 + w;
+      return pref[r1 * stride + c1] - pref[r0 * stride + c1] - pref[r1 * stride + c0] + pref[r0 * stride + c0];
+    };
+
+    // Rank rectangle shapes (h x w) favoring minimal wasted area, squareness, and avoiding 1D lines for k >= 3
+    const dims = [];
+    for (let h = 1; h <= N; h++) {
+      for (let w = 1; w <= N; w++) {
+        if (h * w < targetCount) continue;
+        const waste = h * w - targetCount;
+        const linePenalty = (targetCount >= 3 && (h === 1 || w === 1)) ? 12 : 0;
+        const baseScore = waste * 2 + Math.abs(h - w) * 3 + linePenalty;
+        dims.push({ h, w, baseScore });
+      }
+    }
+    dims.sort((a, b) => a.baseScore - b.baseScore || (a.h * a.w) - (b.h * b.w) || a.h - b.h);
+
+    let bestScore = Infinity;
+    let bestPlacement = null;
+
+    for (let i = 0; i < dims.length; i++) {
+      const { h, w, baseScore } = dims[i];
+      if (baseScore >= bestScore) break;
+
+      const maxR0 = N - h;
+      const maxC0 = N - w;
+      let foundSolidForDim = false;
+
+      for (let sum = 0; sum <= maxR0 + maxC0 && !foundSolidForDim; sum++) {
+        const rStart = Math.max(0, sum - maxC0);
+        const rEnd = Math.min(maxR0, sum);
+        for (let r0 = rStart; r0 <= rEnd; r0++) {
+          const c0 = sum - r0;
+          const freeInBox = countFree(r0, c0, h, w);
+          if (freeInBox < targetCount) continue;
+
+          const isSolid = freeInBox === h * w;
+          const score = baseScore + (isSolid ? 0 : 1.5);
+          if (score < bestScore) {
+            bestScore = score;
+            bestPlacement = { r0, c0, h, w, isSolid };
+            if (isSolid) {
+              foundSolidForDim = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (bestPlacement && bestPlacement.isSolid && bestScore <= baseScore) {
+        break;
+      }
+    }
+
+    if (!bestPlacement) return [];
+
+    const { r0, c0, h, w, isSolid } = bestPlacement;
+    const candidates = [];
+    const centerR = r0 + (h - 1) / 2;
+    const centerC = c0 + (w - 1) / 2;
+    for (let r = r0; r < r0 + h; r++) {
+      for (let c = c0; c < c0 + w; c++) {
+        if (freeKeySet.has(`${r},${c}`)) {
+          candidates.push({ r, c });
+        }
+      }
+    }
+
+    if (!isSolid && candidates.length > targetCount) {
+      candidates.sort((a, b) => {
+        const da = Math.abs(a.r - centerR) + Math.abs(a.c - centerC);
+        const db = Math.abs(b.r - centerR) + Math.abs(b.c - centerC);
+        return da - db || a.r - b.r || a.c - b.c;
+      });
+    }
+
+    return candidates.slice(0, targetCount);
+  }
+
   function getStaticGroveLayout(N, items, state) {
     const orderedItems = items.slice();
     const layoutKey = `${N}:${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
@@ -1611,10 +1726,43 @@
     const allSlots = buildTileSlots(N);
     const slots = allSlots.filter((s) => !pondTileKeys.has(`${s.r},${s.c}`));
     const treeSlots = slots.length > 0 ? slots : allSlots;
-    const occupiedMap = new Map();
+
+    const dayGroups = [];
+    const dayGroupMap = new Map();
     orderedItems.forEach((item, idx) => {
-      const slot = treeSlots[idx % treeSlots.length];
-      occupiedMap.set(`${slot.r},${slot.c}`, { item, idx });
+      const dayKey = getPlantDayKey(item);
+      let grp = dayGroupMap.get(dayKey);
+      if (!grp) {
+        grp = { dayKey, entries: [] };
+        dayGroupMap.set(dayKey, grp);
+        dayGroups.push(grp);
+      }
+      grp.entries.push({ item, idx });
+    });
+
+    const freeKeySet = new Set(treeSlots.map((s) => `${s.r},${s.c}`));
+    const occupiedMap = new Map();
+    dayGroups.forEach((grp) => {
+      let offset = 0;
+      while (offset < grp.entries.length && freeKeySet.size > 0) {
+        const remaining = grp.entries.length - offset;
+        const chosen = findBestClusterSlots(N, remaining, freeKeySet);
+        if (chosen.length === 0) break;
+        for (let i = 0; i < chosen.length; i++) {
+          const slot = chosen[i];
+          const entry = grp.entries[offset + i];
+          const key = `${slot.r},${slot.c}`;
+          freeKeySet.delete(key);
+          occupiedMap.set(key, entry);
+        }
+        offset += chosen.length;
+      }
+      while (offset < grp.entries.length) {
+        const entry = grp.entries[offset];
+        const slot = treeSlots[entry.idx % treeSlots.length];
+        occupiedMap.set(`${slot.r},${slot.c}`, entry);
+        offset++;
+      }
     });
 
     // Edge lookup for quick stream-rim avoidance when placing outer perimeter stones

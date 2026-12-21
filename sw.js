@@ -30,6 +30,7 @@ const APP_SHELL_URLS = [
   '/js/mountain-diorama.js',
   '/js/mountain.js',
   '/js/quotes.js',
+  '/js/notes.js',
   '/js/pwa.js',
   '/assets/aistudio/Everest_f80aa1b8.json',
   '/plants/rhododendron.js',

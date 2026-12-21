@@ -373,6 +373,48 @@
       <div id="mountain_chart" style="height: 150px; width: 100%;"></div>
     </div>
 
+    <div class="card card-notes" id="card-notes">
+      <h3 style="display:flex;align-items:center;gap:6px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="16" y1="13" x2="8" y2="13"/>
+          <line x1="16" y1="17" x2="8" y2="17"/>
+          <polyline points="10 9 9 9 8 9"/>
+        </svg> Notes
+      </h3>
+      <div class="notes-card-body">
+        <div class="notes-toolbar">
+          <input type="text" id="notesSearchInput" class="notes-search-input" placeholder="Search notes..." aria-label="Search notes">
+          <button type="button" class="notes-btn notes-btn-primary" onclick="createNewNote()">+ New</button>
+          <button type="button" class="notes-btn" onclick="loadNotesFromSheet(true)" title="Sync notes with Google Sheets">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+            Sync
+          </button>
+        </div>
+
+        <div id="notesGasNotice" class="notes-gas-notice" style="display:none;">
+          <span>Update Google Apps Script to sync notes to your Sheet.</span>
+          <button type="button" class="notes-btn notes-btn-primary" onclick="openGasModal()">Update Script</button>
+        </div>
+
+        <div id="notesList" class="notes-list"></div>
+
+        <div class="notes-editor">
+          <div class="notes-editor-head">
+            <input type="text" id="noteTitleInput" class="notes-title-input" placeholder="Note title..." aria-label="Note title">
+            <button type="button" id="notePinBtn" class="notes-btn notes-pin-btn" onclick="togglePinActiveNote()" title="Pin note">&#9733;</button>
+            <button type="button" id="noteSaveBtn" class="notes-btn" onclick="saveCurrentNoteNow()">Save</button>
+            <button type="button" id="noteDeleteBtn" class="notes-btn notes-delete-btn" onclick="deleteActiveNote()">Delete</button>
+          </div>
+          <textarea id="noteContentInput" class="notes-content-input" placeholder="Write your study notes here..." aria-label="Note content"></textarea>
+          <div class="notes-editor-footer">
+            <span id="notesSyncStatus" class="notes-sync-status is-muted">Ready</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="card card-full-width" id="card-sessions-chronology">
       <div class="chart-header">
         <h3 style="display:flex;align-items:center;gap:6px;">
@@ -683,6 +725,7 @@
   <script src="/js/forest-diorama.js"></script>
   <script src="/js/forest-tab.js"></script>
   <script src="/js/quotes.js"></script>
+  <script src="/js/notes.js"></script>
   <script src="/js/pwa.js"></script>
 </body>
 </html>

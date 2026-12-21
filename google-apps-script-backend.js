@@ -36,6 +36,41 @@ const LOGS_HEADERS = [
   'Session ID'
 ];
 
+const NOTES_HEADERS = [
+  'ID',
+  'Title',
+  'Content',
+  'Pinned',
+  'UpdatedAt',
+  'CreatedAt'
+];
+
+function getOrCreateNotesSheet(ss) {
+  let notesSheet = ss.getSheetByName('Notes');
+  if (!notesSheet) {
+    notesSheet = ss.insertSheet('Notes');
+  }
+  if (notesSheet.getLastRow() === 0) {
+    notesSheet.appendRow(NOTES_HEADERS);
+    notesSheet.getRange(1, 1, 1, 3).setNumberFormat('@');
+  }
+  return notesSheet;
+}
+
+function findNoteRowIndexById(notesSheet, noteId) {
+  const lastRow = notesSheet.getLastRow();
+  if (lastRow < 2) return -1;
+  const targetId = String(noteId || '').trim();
+  if (!targetId) return -1;
+  const ids = notesSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < ids.length; i++) {
+    if (String(ids[i][0] || '').trim() === targetId) {
+      return i + 2;
+    }
+  }
+  return -1;
+}
+
 function getColMap(headerRow) {
   const map = {
     date: 0,
@@ -336,6 +371,76 @@ function doPost(e) {
       return ContentService.createTextOutput("State Saved").setMimeType(ContentService.MimeType.TEXT);
     }
 
+    // Save or Update a Note in the `Notes` sheet
+    if (params.action === "saveNote") {
+      const noteId = String(params.id || '').trim();
+      if (!noteId) {
+        return JSON_RESPONSE({ ok: false, error: "Missing note id" });
+      }
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(15000)) {
+        return JSON_RESPONSE({ ok: false, error: "Busy, retry shortly" });
+      }
+      try {
+        const ss = SpreadsheetApp.getActiveSpreadsheet();
+        const notesSheet = getOrCreateNotesSheet(ss);
+        const nowIso = new Date().toISOString();
+        const title = String(params.title || '');
+        const content = String(params.content || '');
+        const pinned = (params.pinned === true || String(params.pinned).toLowerCase() === 'true');
+        const updatedAt = String(params.updatedAt || nowIso);
+        const existingRow = findNoteRowIndexById(notesSheet, noteId);
+
+        if (existingRow >= 2) {
+          const prevCreated = notesSheet.getRange(existingRow, 6).getValue();
+          const createdAt = prevCreated ? (prevCreated instanceof Date ? prevCreated.toISOString() : String(prevCreated)) : String(params.createdAt || nowIso);
+          const rowRange = notesSheet.getRange(existingRow, 1, 1, 6);
+          notesSheet.getRange(existingRow, 1, 1, 3).setNumberFormat('@');
+          rowRange.setValues([[noteId, title, content, pinned, updatedAt, createdAt]]);
+          return JSON_RESPONSE({
+            ok: true,
+            note: { id: noteId, title: title, content: content, pinned: pinned, updatedAt: updatedAt, createdAt: createdAt }
+          });
+        } else {
+          const createdAt = String(params.createdAt || nowIso);
+          const nextRow = Math.max(2, notesSheet.getLastRow() + 1);
+          notesSheet.getRange(nextRow, 1, 1, 3).setNumberFormat('@');
+          notesSheet.getRange(nextRow, 1, 1, 6).setValues([[noteId, title, content, pinned, updatedAt, createdAt]]);
+          return JSON_RESPONSE({
+            ok: true,
+            note: { id: noteId, title: title, content: content, pinned: pinned, updatedAt: updatedAt, createdAt: createdAt }
+          });
+        }
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
+    // Delete a Note from the `Notes` sheet
+    if (params.action === "deleteNote") {
+      const noteId = String(params.id || '').trim();
+      if (!noteId) {
+        return JSON_RESPONSE({ ok: false, error: "Missing note id" });
+      }
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(15000)) {
+        return JSON_RESPONSE({ ok: false, error: "Busy, retry shortly" });
+      }
+      try {
+        const ss = SpreadsheetApp.getActiveSpreadsheet();
+        const notesSheet = ss.getSheetByName('Notes');
+        if (notesSheet) {
+          const rowIdx = findNoteRowIndexById(notesSheet, noteId);
+          if (rowIdx >= 2) {
+            notesSheet.deleteRow(rowIdx);
+          }
+        }
+        return JSON_RESPONSE({ ok: true, deleted: noteId });
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
     const cache = CacheService.getUserCache();
     const sessionId = params.timestamp ? String(params.timestamp).trim() : "";
     const id = "log_" + sessionId;
@@ -509,6 +614,38 @@ function doGet(e) {
     const tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone();
     const props = PropertiesService.getUserProperties();
     const todayStr = getTodayStr(tz);
+
+    // 0. NOTES DATA (Read all notes from `Notes` sheet)
+    if (action === "getNotes") {
+      const notesSheet = ss.getSheetByName('Notes');
+      if (!notesSheet || notesSheet.getLastRow() < 2) {
+        return JSON_RESPONSE([]);
+      }
+      const rows = notesSheet.getDataRange().getValues();
+      const notes = [];
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i];
+        const id = String(r[0] || '').trim();
+        if (!id) continue;
+        const rawUpdated = r[4];
+        const rawCreated = r[5];
+        const updatedAt = rawUpdated instanceof Date ? rawUpdated.toISOString() : String(rawUpdated || '');
+        const createdAt = rawCreated instanceof Date ? rawCreated.toISOString() : String(rawCreated || updatedAt);
+        notes.push({
+          id: id,
+          title: String(r[1] || ''),
+          content: String(r[2] || ''),
+          pinned: (r[3] === true || String(r[3] || '').toLowerCase() === 'true'),
+          updatedAt: updatedAt,
+          createdAt: createdAt
+        });
+      }
+      notes.sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+      });
+      return JSON_RESPONSE(notes);
+    }
 
     // 1. WATCH DATA (Supports Today, Yesterday, or any day offset)
     if (action === "getWatchData") {
