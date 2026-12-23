@@ -1612,8 +1612,12 @@
     if (k <= 0 || freeKeySet.size === 0) return [];
     const targetCount = Math.min(k, freeKeySet.size);
     if (targetCount === 1) {
-      for (let r = 0; r < N; r++) {
-        for (let c = 0; c < N; c++) {
+      // Search from forefront (highest r+c) toward back
+      for (let sum = 2 * (N - 1); sum >= 0; sum--) {
+        const rStart = Math.max(0, sum - (N - 1));
+        const rEnd = Math.min(N - 1, sum);
+        for (let r = rEnd; r >= rStart; r--) {
+          const c = sum - r;
           if (freeKeySet.has(`${r},${c}`)) return [{ r, c }];
         }
       }
@@ -1661,10 +1665,11 @@
       const maxC0 = N - w;
       let foundSolidForDim = false;
 
-      for (let sum = 0; sum <= maxR0 + maxC0 && !foundSolidForDim; sum++) {
+      // Scan from forefront (highest r0+c0) toward the back so newest clusters sit in front
+      for (let sum = maxR0 + maxC0; sum >= 0 && !foundSolidForDim; sum--) {
         const rStart = Math.max(0, sum - maxC0);
         const rEnd = Math.min(maxR0, sum);
-        for (let r0 = rStart; r0 <= rEnd; r0++) {
+        for (let r0 = rEnd; r0 >= rStart; r0--) {
           const c0 = sum - r0;
           const freeInBox = countFree(r0, c0, h, w);
           if (freeInBox < targetCount) continue;
@@ -1705,11 +1710,16 @@
       candidates.sort((a, b) => {
         const da = Math.abs(a.r - centerR) + Math.abs(a.c - centerC);
         const db = Math.abs(b.r - centerR) + Math.abs(b.c - centerC);
-        return da - db || a.r - b.r || a.c - b.c;
+        return da - db || (b.r + b.c) - (a.r + a.c) || b.r - a.r;
       });
+    } else {
+      // Order solid-box slots from forefront (highest r+c) toward back so any leftover tile sits behind
+      candidates.sort((a, b) => (b.r + b.c) - (a.r + a.c) || b.r - a.r);
     }
 
-    return candidates.slice(0, targetCount);
+    const picked = candidates.slice(0, targetCount);
+    picked.sort((a, b) => (b.r + b.c) - (a.r + a.c) || b.r - a.r);
+    return picked;
   }
 
   function getStaticGroveLayout(N, items, state) {
@@ -1731,13 +1741,23 @@
     const dayGroupMap = new Map();
     orderedItems.forEach((item, idx) => {
       const dayKey = getPlantDayKey(item);
+      const ts = item && item.timestamp != null ? Number(item.timestamp) : 0;
+      const validTs = Number.isFinite(ts) ? ts : 0;
       let grp = dayGroupMap.get(dayKey);
       if (!grp) {
-        grp = { dayKey, entries: [] };
+        grp = { dayKey, maxTs: validTs, entries: [] };
         dayGroupMap.set(dayKey, grp);
         dayGroups.push(grp);
+      } else if (validTs > grp.maxTs) {
+        grp.maxTs = validTs;
       }
-      grp.entries.push({ item, idx });
+      grp.entries.push({ item, idx, ts: validTs });
+    });
+
+    // Place most recent day groups and newest plants first so they occupy the forefront
+    dayGroups.sort((a, b) => b.maxTs - a.maxTs || String(b.dayKey).localeCompare(String(a.dayKey)));
+    dayGroups.forEach((grp) => {
+      grp.entries.sort((a, b) => b.ts - a.ts || b.idx - a.idx);
     });
 
     const freeKeySet = new Set(treeSlots.map((s) => `${s.r},${s.c}`));
@@ -1753,14 +1773,14 @@
           const entry = grp.entries[offset + i];
           const key = `${slot.r},${slot.c}`;
           freeKeySet.delete(key);
-          occupiedMap.set(key, entry);
+          occupiedMap.set(key, { item: entry.item, idx: entry.idx });
         }
         offset += chosen.length;
       }
       while (offset < grp.entries.length) {
         const entry = grp.entries[offset];
         const slot = treeSlots[entry.idx % treeSlots.length];
-        occupiedMap.set(`${slot.r},${slot.c}`, entry);
+        occupiedMap.set(`${slot.r},${slot.c}`, { item: entry.item, idx: entry.idx });
         offset++;
       }
     });
@@ -1805,9 +1825,9 @@
     const centerX = svgW / 2;
     const centerY = PADDING_TOP + diamondH / 2;
 
-    const cosA = Math.cos(state.yaw);
-    const sinA = Math.sin(state.yaw);
-    const pitch = state.pitch;
+    const cosA = Math.cos(DEFAULT_YAW);
+    const sinA = Math.sin(DEFAULT_YAW);
+    const pitch = DEFAULT_PITCH;
     const wallDepth = WALL_DEPTH * (1.16 - pitch * 0.32);
     const stepH = 15.5 * pitch;
     const half = N / 2;
@@ -2144,17 +2164,12 @@
         zoom: 1.0,
         panX: 0,
         panY: 0,
-        interactionMode: 'rotate',
-        manualMode: false,
-        yaw: DEFAULT_YAW,
-        pitch: DEFAULT_PITCH,
         selectedIdx: null,
         scrollZoomActive: false,
         eventsBound: false,
         isDragging: false,
         isPinching: false,
         pinchCooldownUntil: 0,
-        rafPending: false,
         lastWheelZoomAt: 0,
         latestItems: [],
         latestOpts: {},
@@ -2165,14 +2180,9 @@
     return st;
   }
 
-  function getEffectiveMode(state) {
-    if (state.manualMode) return state.interactionMode;
-    return state.zoom > 1.02 ? 'pan' : 'rotate';
-  }
-
   function clampCameraPan(container, state, rawX, rawY, targetZoom) {
     const z = typeof targetZoom === 'number' ? targetZoom : state.zoom;
-    if (z <= 1.02 && !(state.manualMode && state.interactionMode === 'pan')) {
+    if (z <= 1.02) {
       return { x: 0, y: 0 };
     }
     const viewport = container.querySelector('.iso-stage-viewport');
@@ -2197,22 +2207,14 @@
   }
 
   function syncCameraToolbarUI(container, state) {
-    const effectiveMode = getEffectiveMode(state);
     const zoomResetBtn = container.querySelector('.iso-zoom-reset');
     if (zoomResetBtn) {
       zoomResetBtn.textContent = `${Math.round(state.zoom * 100)}%`;
     }
-    const modeBtns = container.querySelectorAll('.iso-mode-btn');
-    modeBtns.forEach((btn) => {
-      const m = btn.getAttribute('data-interaction-mode');
-      const active = m === effectiveMode;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
     const viewport = container.querySelector('.iso-stage-viewport');
     if (viewport) {
-      viewport.style.cursor = effectiveMode === 'pan' ? 'move' : 'grab';
-      viewport.style.touchAction = (effectiveMode === 'pan' || state.zoom > 1.02) ? 'none' : 'pan-y';
+      viewport.style.cursor = state.zoom > 1.02 ? 'move' : 'default';
+      viewport.style.touchAction = state.zoom > 1.02 ? 'none' : 'pan-y';
     }
   }
 
@@ -2240,17 +2242,9 @@
     let nextPanY = state.panY;
 
     if (nextZoom <= 1.02) {
-      if (!state.manualMode) {
-        state.interactionMode = 'rotate';
-      }
-      if (!state.manualMode || state.interactionMode === 'rotate') {
-        nextPanX = 0;
-        nextPanY = 0;
-      }
+      nextPanX = 0;
+      nextPanY = 0;
     } else {
-      if (!state.manualMode) {
-        state.interactionMode = 'pan';
-      }
       if (typeof focalClientX === 'number' && typeof focalClientY === 'number') {
         const scaler = container.querySelector('.iso-island-scaler');
         if (scaler) {
@@ -2316,54 +2310,6 @@
       `<g class="iso-turf-layer">${geom.turfMarkup}</g>` +
       `<g class="iso-terrain-props-layer">${geom.terrainPropsMarkup}</g>`
     );
-  }
-
-  function updateProjectedFrameInPlace(container, state, lite) {
-    const items = state.latestItems;
-    const N = computeGridSize(items.length);
-    const geom = computePlatformGeometry(N, items, state, Boolean(lite));
-    state.tilePtsByIdx = geom.tilePtsByIdx;
-
-    const svg = container.querySelector('.iso-island-svg');
-    if (!svg) return;
-
-    const dynamicScene = svg.querySelector('.iso-dynamic-scene');
-    if (dynamicScene) {
-      dynamicScene.innerHTML = buildDynamicSceneInnerMarkup(geom, Boolean(lite));
-    }
-
-    const pinByIdx = state.pinByIdx;
-    if (pinByIdx && pinByIdx.size > 0) {
-      geom.pinPositions.forEach((p) => {
-        const pin = pinByIdx.get(p.idx);
-        if (pin) {
-          pin.style.left = `${p.leftPct}%`;
-          pin.style.top = `${p.topPct}%`;
-          pin.style.zIndex = String(p.zIdx);
-        }
-      });
-    } else {
-      const overlay = container.querySelector('.iso-plants-overlay');
-      if (overlay) {
-        geom.pinPositions.forEach((p) => {
-          const pin = overlay.querySelector(`.iso-plant-pin[data-tree-idx="${p.idx}"]`);
-          if (pin) {
-            pin.style.left = `${p.leftPct}%`;
-            pin.style.top = `${p.topPct}%`;
-            pin.style.zIndex = String(p.zIdx);
-          }
-        });
-      }
-    }
-  }
-
-  function scheduleRotationFrame(container, state) {
-    if (state.rafPending) return;
-    state.rafPending = true;
-    requestAnimationFrame(() => {
-      state.rafPending = false;
-      updateProjectedFrameInPlace(container, state, state.isDragging);
-    });
   }
 
   function detectDeviceScreenMetrics() {
@@ -2482,14 +2428,11 @@
     let pinchBaseCenterX = 0;
     let pinchBaseCenterY = 0;
 
-    // Single-pointer drag (rotates OR pans depending on active mode)
+    // Single-pointer drag pans when zoomed in
     let pointerDown = false;
     let activePointerId = null;
-    let dragMode = 'rotate';
     let startX = 0;
     let startY = 0;
-    let startYaw = DEFAULT_YAW;
-    let startPitch = DEFAULT_PITCH;
     let startPanX = 0;
     let startPanY = 0;
 
@@ -2550,14 +2493,10 @@
         const currFy = midY - pinchBaseCenterY;
 
         state.zoom = Number(nextZoom.toFixed(2));
-        if (state.zoom <= 1.02 && !state.manualMode) {
-          state.interactionMode = 'rotate';
+        if (state.zoom <= 1.02) {
           state.panX = 0;
           state.panY = 0;
         } else {
-          if (state.zoom > 1.02 && !state.manualMode) {
-            state.interactionMode = 'pan';
-          }
           state.panX = currFx - (pinchStartFx - pinchStartPanX) * ratio;
           state.panY = currFy - (pinchStartFy - pinchStartPanY) * ratio;
         }
@@ -2589,16 +2528,12 @@
       }
 
       state.scrollZoomActive = true;
+      if (state.zoom <= 1.02) return;
       pointerDown = true;
       activePointerId = e.pointerId;
       state.isDragging = false;
-      dragMode = (e.shiftKey || e.altKey)
-        ? (getEffectiveMode(state) === 'pan' ? 'rotate' : 'pan')
-        : getEffectiveMode(state);
       startX = e.clientX;
       startY = e.clientY;
-      startYaw = state.yaw;
-      startPitch = state.pitch;
       startPanX = state.panX;
       startPanY = state.panY;
     });
@@ -2611,18 +2546,12 @@
       if (!state.isDragging && Math.hypot(dx, dy) > 6) {
         state.isDragging = true;
         const viewport = container.querySelector('.iso-stage-viewport');
-        if (viewport) viewport.style.cursor = dragMode === 'pan' ? 'grabbing' : 'grabbing';
+        if (viewport) viewport.style.cursor = 'grabbing';
       }
       if (state.isDragging) {
-        if (dragMode === 'pan') {
-          state.panX = startPanX + dx;
-          state.panY = startPanY + dy;
-          applyCameraTransform(container, state);
-        } else {
-          state.yaw = startYaw - dx * 0.009;
-          state.pitch = Math.max(0.34, Math.min(0.66, startPitch + dy * 0.0025));
-          scheduleRotationFrame(container, state);
-        }
+        state.panX = startPanX + dx;
+        state.panY = startPanY + dy;
+        applyCameraTransform(container, state);
       }
     });
 
@@ -2632,26 +2561,13 @@
       activePointerId = null;
       syncCameraToolbarUI(container, state);
       if (state.isDragging) {
-        const wasRotate = dragMode === 'rotate';
         state.isDragging = false;
         state.pinchCooldownUntil = Date.now() + 30;
-        if (wasRotate) {
-          updateProjectedFrameInPlace(container, state, false);
-        }
       }
     };
 
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
-
-    // Double-click inside platform smoothly snaps back to default isometric angle
-    container.addEventListener('dblclick', (e) => {
-      if (!e.target.closest('.iso-stage-viewport')) return;
-      if (e.target.closest('.iso-plant-pin')) return;
-      state.yaw = DEFAULT_YAW;
-      state.pitch = DEFAULT_PITCH;
-      updateProjectedFrameInPlace(container, state, false);
-    });
   }
 
   function buildInspectorHtml(orderedItems, selectedIdx) {
@@ -2776,9 +2692,8 @@
     const initViewportH = Math.max(260, screen.height - 56 - 48);
     const initFitWidth = computeFullScreenIslandWidth(Math.max(240, screen.width - 24), Math.max(200, initViewportH - 20), geom.svgW, geom.svgH);
     const zoomPct = Math.round(state.zoom * 100);
-    const effectiveMode = getEffectiveMode(state);
-    const viewportTouchAction = (effectiveMode === 'pan' || state.zoom > 1.02) ? 'none' : 'pan-y';
-    const viewportCursor = effectiveMode === 'pan' ? 'move' : 'grab';
+    const viewportTouchAction = state.zoom > 1.02 ? 'none' : 'pan-y';
+    const viewportCursor = state.zoom > 1.02 ? 'move' : 'default';
     const scalerStyle = `width:${initFitWidth}px;max-width:none;transform:translate3d(${state.panX.toFixed(2)}px, ${state.panY.toFixed(2)}px, 0) scale(${state.zoom.toFixed(4)});transform-origin:50% 50%;`;
 
     container.innerHTML = `
@@ -2790,10 +2705,6 @@
             <span>${N}×${N} grove</span>
           </div>
           <div class="iso-toolbar-actions">
-            <div class="iso-mode-controls" role="group" aria-label="Interaction mode">
-              <button type="button" class="iso-mode-btn ${effectiveMode === 'rotate' ? 'is-active' : ''}" data-interaction-mode="rotate" title="Drag to rotate forest" aria-pressed="${effectiveMode === 'rotate'}">Rotate</button>
-              <button type="button" class="iso-mode-btn ${effectiveMode === 'pan' ? 'is-active' : ''}" data-interaction-mode="pan" title="Drag to move across forest" aria-pressed="${effectiveMode === 'pan'}">Move</button>
-            </div>
             <div class="iso-zoom-controls" role="group" aria-label="Forest zoom controls">
               <button type="button" class="iso-zoom-btn" data-zoom-delta="-0.2" title="Zoom out" aria-label="Zoom out">−</button>
               <button type="button" class="iso-zoom-btn iso-zoom-reset" data-zoom-reset="1" title="Reset zoom" aria-label="Reset zoom">${zoomPct}%</button>
@@ -2819,18 +2730,6 @@
       </div>
     `;
 
-    const modeBtns = container.querySelectorAll('.iso-mode-btn');
-    modeBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextMode = btn.getAttribute('data-interaction-mode');
-        if (nextMode === 'rotate' || nextMode === 'pan') {
-          state.interactionMode = nextMode;
-          state.manualMode = true;
-          syncCameraToolbarUI(container, state);
-        }
-      });
-    });
-
     const zoomBtns = container.querySelectorAll('.iso-zoom-btn');
     zoomBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2838,8 +2737,6 @@
           state.zoom = 1.0;
           state.panX = 0;
           state.panY = 0;
-          state.manualMode = false;
-          state.interactionMode = 'rotate';
           applyCameraTransform(container, state);
         } else {
           const delta = parseFloat(btn.dataset.zoomDelta || '0');
