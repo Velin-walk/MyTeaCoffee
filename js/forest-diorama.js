@@ -1612,11 +1612,11 @@
     if (k <= 0 || freeKeySet.size === 0) return [];
     const targetCount = Math.min(k, freeKeySet.size);
     if (targetCount === 1) {
-      // Search from forefront (highest r+c) toward back
+      // Search from forefront (highest r+c) toward back, preferring screen right (highest c-r)
       for (let sum = 2 * (N - 1); sum >= 0; sum--) {
         const rStart = Math.max(0, sum - (N - 1));
         const rEnd = Math.min(N - 1, sum);
-        for (let r = rEnd; r >= rStart; r--) {
+        for (let r = rStart; r <= rEnd; r++) {
           const c = sum - r;
           if (freeKeySet.has(`${r},${c}`)) return [{ r, c }];
         }
@@ -1642,8 +1642,9 @@
     };
 
     // Evaluate all compact rectangular shapes (h x w) across all positions, prioritizing
-    // forefront depth (avg r+c) while preserving square/rectangular same-day clusters.
+    // forefront depth (avg r+c), then shifting toward screen right (avg c-r).
     const maxDiag = 2 * (N - 1);
+    const maxRight = N - 1;
     let bestScore = Infinity;
     let bestPicked = null;
 
@@ -1662,10 +1663,10 @@
         boxCells.sort((a, b) => {
           const da = Math.abs(a.r - centerR) + Math.abs(a.c - centerC);
           const db = Math.abs(b.r - centerR) + Math.abs(b.c - centerC);
-          return da - db || (b.r + b.c) - (a.r + a.c) || b.r - a.r;
+          return da - db || (b.r + b.c) - (a.r + a.c) || (b.c - b.r) - (a.c - a.r);
         });
       } else {
-        boxCells.sort((a, b) => (b.r + b.c) - (a.r + a.c) || b.r - a.r);
+        boxCells.sort((a, b) => (b.r + b.c) - (a.r + a.c) || (b.c - b.r) - (a.c - a.r));
       }
       return boxCells.slice(0, targetCount);
     };
@@ -1683,7 +1684,7 @@
         const maxR0 = N - h;
         const maxC0 = N - w;
 
-        // Scan from forefront (highest r0+c0) toward back
+        // Scan from forefront (highest r0+c0) toward back, right side (lower r0, higher c0) first
         for (let sum = maxR0 + maxC0; sum >= 0; sum--) {
           // Upper-bound avgDepth inside this diagonal position to skip impossible boxes quickly
           const maxPossibleAvgDepth = sum + (h - 1) + (w - 1);
@@ -1692,7 +1693,7 @@
 
           const rStart = Math.max(0, sum - maxC0);
           const rEnd = Math.min(maxR0, sum);
-          for (let r0 = rEnd; r0 >= rStart; r0--) {
+          for (let r0 = rStart; r0 <= rEnd; r0++) {
             const c0 = sum - r0;
             const freeInBox = countFree(r0, c0, h, w);
             if (freeInBox < targetCount) continue;
@@ -1703,11 +1704,15 @@
 
             const picked = getPickedForBox(r0, c0, h, w, isSolid);
             let depthSum = 0;
+            let rightSum = 0;
             for (let p = 0; p < picked.length; p++) {
               depthSum += picked[p].r + picked[p].c;
+              rightSum += picked[p].c - picked[p].r;
             }
             const avgDepth = depthSum / picked.length;
-            const score = (maxDiag - avgDepth) * 2.0 + shapeScore;
+            const avgRight = rightSum / picked.length;
+            const rightDist = maxRight - avgRight;
+            const score = (maxDiag - avgDepth) * 2.0 + rightDist * 0.6 + shapeScore;
             if (score < bestScore) {
               bestScore = score;
               bestPicked = picked;
@@ -1718,7 +1723,7 @@
     }
 
     if (!bestPicked) return [];
-    bestPicked.sort((a, b) => (b.r + b.c) - (a.r + a.c) || b.r - a.r);
+    bestPicked.sort((a, b) => (b.r + b.c) - (a.r + a.c) || (b.c - b.r) - (a.c - a.r));
     return bestPicked;
   }
 
