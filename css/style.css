@@ -1233,6 +1233,35 @@
     .session-float-open {
       border-color: rgba(255, 255, 255, 0.16);
     }
+    .session-goal-rest-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      align-items: stretch;
+    }
+    .session-float-goal,
+    .session-float-rest {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .rest-timer-display {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+      font-size: clamp(16px, 4.4vw, 22px);
+      font-family: monospace;
+      font-weight: 800;
+      letter-spacing: 1px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .rest-timer-display.is-running {
+      color: var(--primary);
+    }
     .session-float-btn {
       box-shadow:
         -2px 3px 6px rgba(15, 23, 42, 0.16),

@@ -152,6 +152,7 @@
       if (openInt) clearInterval(openInt);
       if (forestTimerInterval && forestTimerInterval !== openInt) clearInterval(forestTimerInterval);
       clearFixedCompletionTimeout();
+      if (typeof stopRestTimer === 'function') stopRestTimer();
 
       isForestRunning = true;
       forestTimerMode = mode || 'open';
@@ -373,12 +374,77 @@
       }
     }
 
+    // ============= REST TIMER (auto-runs between Open Timer sessions) =============
+    var restInt = null;
+    var restStartTime = null;
+    var REST_TIMER_STORAGE_KEY = 'restTimerStartTime';
+
+    function syncRestTimerTick() {
+      if (!restStartTime) return;
+      const el = document.getElementById('restDisplay');
+      if (!el) return;
+      const elapsed = Math.max(0, Math.floor((Date.now() - restStartTime) / 1000));
+      el.innerText = (typeof fmt === 'function') ? fmt(elapsed, true) : '00:00:00';
+    }
+
+    function startRestTimer(customStartMs) {
+      if (restInt) clearInterval(restInt);
+      restStartTime = (typeof customStartMs === 'number' && customStartMs > 0) ? customStartMs : Date.now();
+      try {
+        if (typeof safeStorageSet === 'function') {
+          safeStorageSet(REST_TIMER_STORAGE_KEY, String(restStartTime));
+        } else {
+          localStorage.setItem(REST_TIMER_STORAGE_KEY, String(restStartTime));
+        }
+      } catch (e) {}
+
+      const el = document.getElementById('restDisplay');
+      if (el) el.classList.add('is-running');
+      syncRestTimerTick();
+      restInt = setInterval(syncRestTimerTick, 500);
+    }
+
+    function stopRestTimer() {
+      if (restInt) {
+        clearInterval(restInt);
+        restInt = null;
+      }
+      if (restStartTime) {
+        syncRestTimerTick();
+      }
+      restStartTime = null;
+      try {
+        if (typeof safeStorageRemove === 'function') {
+          safeStorageRemove(REST_TIMER_STORAGE_KEY);
+        } else {
+          localStorage.removeItem(REST_TIMER_STORAGE_KEY);
+        }
+      } catch (e) {}
+
+      const el = document.getElementById('restDisplay');
+      if (el) el.classList.remove('is-running');
+    }
+
+    function restoreRestTimer() {
+      if ((typeof isForestRunning !== 'undefined' && isForestRunning) || (typeof openStartTime !== 'undefined' && openStartTime)) {
+        return;
+      }
+      let saved = 0;
+      try {
+        saved = parseInt(localStorage.getItem(REST_TIMER_STORAGE_KEY) || '0', 10) || 0;
+      } catch (e) {}
+      if (saved > 0) {
+        startRestTimer(saved);
+      }
+    }
+
     function startOpen(isRestoring = false) {
       startSharedFocusSession('open', isRestoring);
     }
 
     function stopOpen() {
       finishAndPlantSharedSession(false);
+      startRestTimer();
     }
 
     function saveState(type, startTime, targetDuration = null) {
@@ -450,8 +516,21 @@
     }, 10000);
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && ((typeof isForestRunning !== 'undefined' && isForestRunning) || (typeof openStartTime !== 'undefined' && openStartTime))) {
-        syncSharedTimerTick(true);
-        checkRemoteState();
+      if (!document.hidden) {
+        if ((typeof isForestRunning !== 'undefined' && isForestRunning) || (typeof openStartTime !== 'undefined' && openStartTime)) {
+          syncSharedTimerTick(true);
+          checkRemoteState();
+        }
+        if (restStartTime) {
+          syncRestTimerTick();
+        }
       }
     });
+
+    if (typeof document !== 'undefined') {
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', restoreRestTimer);
+      } else {
+        restoreRestTimer();
+      }
+    }
