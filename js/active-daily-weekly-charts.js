@@ -699,6 +699,97 @@ async function loadActiveHoursChart() {
   }
 }
 
+    const DAILY_SESSION_PALETTE = ['#4285f4', '#34a853', '#fbbc05', '#ea4335', '#9b59b6', '#34495e', '#16a085', '#27ae60', '#2980b9', '#8e44ad'];
+    let _dailySessionHistoryByLabel = new Map();
+
+    function _formatCompactBarDuration(decimalHours) {
+      const mins = Math.max(1, Math.round((decimalHours || 0) * 60));
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      if (h > 0 && m > 0) return `${h}h ${m}m`;
+      if (h > 0) return `${h}h`;
+      return `${m}m`;
+    }
+
+    function _formatDecimalClock(decHour) {
+      const wrapped = ((decHour % 24) + 24) % 24;
+      const totalMins = Math.round(wrapped * 60) % 1440;
+      const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+      const mm = String(totalMins % 60).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+
+    function _indexDailySessionHistory(dayGroups) {
+      const map = new Map();
+      if (!Array.isArray(dayGroups)) return map;
+      dayGroups.forEach(group => {
+        if (!group || !group.displayDate || group._fromDaily || group.isShadow) return;
+        const raw = Array.isArray(group.sessions) ? group.sessions : [];
+        if (raw.length === 0) return;
+        const hasRealStart = raw.some(s => s && typeof s.start === 'number' && typeof s.hrs === 'number' && s.hrs > 0);
+        if (!hasRealStart) return;
+        const merged = (typeof mergeContinuousSessions === 'function')
+          ? mergeContinuousSessions(raw)
+          : raw.slice().filter(s => s && typeof s.hrs === 'number' && s.hrs > 0);
+        if (merged.length > 0) {
+          map.set(String(group.displayDate).trim(), merged);
+        }
+      });
+      return map;
+    }
+
+    function _buildDailySessionsWithBreaks(fallbackSessions, timedSessions, isTodayPanel, isShadowPanel) {
+      const palette = DAILY_SESSION_PALETTE;
+      if (!isShadowPanel && Array.isArray(timedSessions) && timedSessions.length > 0) {
+        const sorted = timedSessions
+          .filter(s => s && typeof s.hrs === 'number' && s.hrs > 0)
+          .slice()
+          .sort((a, b) => (typeof a.start === 'number' ? a.start : 0) - (typeof b.start === 'number' ? b.start : 0));
+
+        if (sorted.length > 0) {
+          return sorted.map((s, idx) => {
+            const color = (fallbackSessions[idx] && fallbackSessions[idx].color) || palette[idx % palette.length];
+            const start = typeof s.start === 'number' ? s.start : null;
+            const end = start !== null ? start + s.hrs : null;
+            let breakAfterHrs = 0;
+            let breakEnd = null;
+            if (idx < sorted.length - 1 && end !== null && typeof sorted[idx + 1].start === 'number') {
+              const gap = sorted[idx + 1].start - end;
+              if (gap >= (1 / 60)) {
+                breakAfterHrs = gap;
+                breakEnd = sorted[idx + 1].start;
+              }
+            } else if (isTodayPanel && end !== null && typeof restStartTime === 'number' && restStartTime > 0) {
+              const liveRestHrs = Math.max(0, (Date.now() - restStartTime) / 3600000);
+              if (liveRestHrs >= (1 / 60)) {
+                breakAfterHrs = liveRestHrs;
+                breakEnd = end + liveRestHrs;
+              }
+            }
+            return {
+              hrs: s.hrs,
+              color,
+              start,
+              end,
+              breakAfterHrs,
+              breakStart: breakAfterHrs > 0 ? end : null,
+              breakEnd
+            };
+          });
+        }
+      }
+
+      return fallbackSessions.map((s, idx) => ({
+        hrs: s.hrs,
+        color: s.color || palette[idx % palette.length],
+        start: null,
+        end: null,
+        breakAfterHrs: 0,
+        breakStart: null,
+        breakEnd: null
+      }));
+    }
+
     function drawDailyAnalyticsChart(rawData, chartDivId, themeColors) {
       themeColors = themeColors || getThemeColors();
       const containerEl = document.getElementById(chartDivId);
@@ -727,19 +818,34 @@ async function loadActiveHoursChart() {
         for (let i = rawData.length - 1; i >= 1; i--) {
           const row = rawData[i];
           if (!row || !row[0] || row[0] === 'Error') continue;
-          const sessions = extractRowSessions(row);
-          if (sessions.length === 0) continue;
-          if (row[0] === todayKey && !todayPanel) {
-            todayPanel = { label: `Today · ${todayKey}`, sessions, isShadow: false };
+          const dateKey = String(row[0]).trim();
+          const rawSessions = extractRowSessions(row);
+          if (rawSessions.length === 0) continue;
+          const timed = _dailySessionHistoryByLabel.get(dateKey) || null;
+          if (dateKey === todayKey && !todayPanel) {
+            const sessions = _buildDailySessionsWithBreaks(rawSessions, timed, true, false);
+            todayPanel = { label: `Today · ${todayKey}`, dateKey, sessions, isShadow: false };
           } else {
-            pastPanels.push({ label: String(row[0]), sessions, isShadow: false });
+            const sessions = _buildDailySessionsWithBreaks(rawSessions, timed, false, false);
+            pastPanels.push({ label: dateKey, dateKey, sessions, isShadow: false });
           }
         }
       }
 
       if (!todayPanel) {
-        const fallbackShadows = getShadowSessionsForDay().map(s => ({ hrs: s.hrs, color: themeColors.primary }));
-        todayPanel = { label: `Today · ${todayKey}`, sessions: fallbackShadows, isShadow: true };
+        const timedToday = _dailySessionHistoryByLabel.get(todayKey) || null;
+        if (timedToday && timedToday.length > 0) {
+          const sessions = _buildDailySessionsWithBreaks([], timedToday, true, false);
+          todayPanel = { label: `Today · ${todayKey}`, dateKey: todayKey, sessions, isShadow: false };
+        } else {
+          const fallbackShadows = getShadowSessionsForDay().map(s => ({ hrs: s.hrs, color: themeColors.primary }));
+          todayPanel = {
+            label: `Today · ${todayKey}`,
+            dateKey: todayKey,
+            sessions: _buildDailySessionsWithBreaks(fallbackShadows, null, true, true),
+            isShadow: true
+          };
+        }
       }
 
       const dayPanels = [todayPanel, ...pastPanels.slice(0, 89)];
@@ -748,9 +854,11 @@ async function loadActiveHoursChart() {
         const fallbackShadows = getShadowSessionsForDay().map(s => ({ hrs: s.hrs, color: themeColors.primary }));
         for (let d = 1; d <= 6; d++) {
           const dt = new Date(today.getFullYear(), today.getMonth(), today.getDate() - d);
+          const dateKey = dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
           dayPanels.push({
-            label: dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
-            sessions: fallbackShadows,
+            label: dateKey,
+            dateKey,
+            sessions: _buildDailySessionsWithBreaks(fallbackShadows, null, false, true),
             isShadow: true
           });
         }
@@ -780,32 +888,79 @@ async function loadActiveHoursChart() {
         if (!panel || !chartEl || chartEl.clientWidth < 40) return;
 
         drawnFlags[idx] = true;
-        let globalMax = 0;
-        const finalData = [['Session', 'Hours', { role: 'style' }, { role: 'annotation' }]];
-        panel.sessions.forEach((s, sIdx) => {
-          const mins = Math.round(s.hrs * 60);
-          const style = panel.isShadow
-            ? `color: ${s.color}; fill-opacity: 0.45`
-            : `color: ${s.color}; fill-opacity: 0.8`;
-          const annot = (Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm') + (panel.isShadow ? ' (Shadow)' : '');
-          finalData.push(['S' + (sIdx + 1), s.hrs, style, annot]);
-          if (s.hrs > globalMax) globalMax = s.hrs;
-        });
+        const studyMax = panel.sessions.reduce((m, s) => Math.max(m, s.hrs || 0), 0);
+        const breakCapHrs = studyMax > 0 ? studyMax * 1.05 : 2;
+        const plottedBreakMax = panel.sessions.reduce((m, s) => Math.max(m, Math.min(s.breakAfterHrs || 0, breakCapHrs)), 0);
+        const scaleMax = Math.max(studyMax, plottedBreakMax, 0.25);
 
-        const chartData = google.visualization.arrayToDataTable(finalData);
-        const options = {
-          legend: 'none',
-          backgroundColor: 'transparent',
-          chartArea: { width: '95%', height: '82%', top: 14, bottom: 24 },
-          bar: { groupWidth: '70%' },
-          vAxis: { gridlines: { color: 'transparent' }, baselineColor: themeColors.primary, viewWindow: { min: 0, max: globalMax > 0 ? (globalMax * 1.15) : 1 }, textPosition: 'none' },
-          hAxis: { textStyle: { fontSize: 8, color: themeColors.primary }, baselineColor: 'transparent', gridlines: { color: 'transparent' } },
-          annotations: { alwaysOutside: true, textStyle: { fontSize: 10, bold: true, color: themeColors.primary }, stem: { color: 'transparent', length: 0 } },
-          animation: { startup: true, duration: 260, easing: 'out' }
-        };
-        const chart = new google.visualization.ColumnChart(chartEl);
-        applyTopRoundedColumnBars(chart, chartEl, 260);
-        chart.draw(chartData, options);
+        const barsHtml = panel.sessions.map((s, sIdx) => {
+          const studyPct = Math.max(2, Math.min(100, (s.hrs / scaleMax) * 92));
+          const studyLabel = _formatCompactBarDuration(s.hrs);
+          const studyTimeRange = (s.start !== null && s.end !== null)
+            ? ` (${_formatDecimalClock(s.start)} – ${_formatDecimalClock(s.end)})`
+            : '';
+          const studyTip = `Session ${sIdx + 1}: ${studyLabel}${studyTimeRange}${panel.isShadow ? ' (Preview)' : ''}`;
+          const opacity = panel.isShadow ? '0.45' : '0.86';
+
+          let breakHtml = '';
+          if (s.breakAfterHrs >= (1 / 60)) {
+            const isCapped = s.breakAfterHrs > breakCapHrs;
+            const plottedBreak = isCapped ? breakCapHrs : s.breakAfterHrs;
+            const breakPct = Math.max(2, Math.min(96, (plottedBreak / scaleMax) * 92));
+            const breakLabel = _formatCompactBarDuration(s.breakAfterHrs);
+            const breakRange = (s.breakStart !== null && s.breakEnd !== null)
+              ? ` (${_formatDecimalClock(s.breakStart)} – ${_formatDecimalClock(s.breakEnd)})`
+              : '';
+            const breakTip = `Break after S${sIdx + 1}: ${breakLabel}${breakRange}`;
+            breakHtml = `
+              <div class="daily-bar-slot daily-break-slot">
+                <span class="daily-bar-val">${breakLabel}</span>
+                <div class="daily-break-bar${isCapped ? ' is-capped' : ''}" style="height:${breakPct.toFixed(2)}%;" title="${breakTip}" aria-label="${breakTip}"></div>
+              </div>`;
+          }
+
+          return `
+            <div class="daily-bar-pair">
+              <div class="daily-bar-pair-bars">
+                <div class="daily-bar-slot daily-study-slot">
+                  <span class="daily-bar-val">${studyLabel}</span>
+                  <div class="daily-study-bar" style="height:${studyPct.toFixed(2)}%;background:${s.color};opacity:${opacity};" title="${studyTip}" aria-label="${studyTip}"></div>
+                </div>
+                ${breakHtml}
+              </div>
+            </div>`;
+        }).join('');
+
+        const axisHtml = panel.sessions.map((s, sIdx) => {
+          const hasBreak = s.breakAfterHrs >= (1 / 60);
+          const pairClass = hasBreak ? 'daily-pair-axis-label has-break' : 'daily-pair-axis-label';
+          return `<span class="${pairClass}" data-pair-idx="${sIdx}">S${sIdx + 1}</span>`;
+        }).join('');
+
+        chartEl.style.setProperty('--daily-baseline-color', themeColors.primary);
+        chartEl.style.setProperty('--daily-label-color', themeColors.primary);
+        chartEl.innerHTML = `
+          <div class="daily-bars-stage">${barsHtml}</div>
+          <div class="daily-pair-axis-row">${axisHtml}</div>`;
+
+        const stageEl = chartEl.querySelector('.daily-bars-stage');
+        const axisRowEl = chartEl.querySelector('.daily-pair-axis-row');
+        if (stageEl && axisRowEl) {
+          const pairNodes = stageEl.querySelectorAll('.daily-bar-pair');
+          const axisNodes = axisRowEl.querySelectorAll('.daily-pair-axis-label');
+          pairNodes.forEach((pNode, pIdx) => {
+            if (axisNodes[pIdx]) {
+              const w = Math.max(18, Math.round(pNode.getBoundingClientRect().width));
+              axisNodes[pIdx].style.width = `${w}px`;
+            }
+          });
+          const fits = stageEl.scrollWidth <= stageEl.clientWidth + 2;
+          stageEl.classList.toggle('is-centered', fits);
+          axisRowEl.classList.toggle('is-centered', fits);
+          stageEl.addEventListener('scroll', () => {
+            axisRowEl.scrollLeft = stageEl.scrollLeft;
+          }, { passive: true });
+        }
       };
 
       const drawVisibleDailyPanels = () => {
@@ -1090,13 +1245,44 @@ async function loadActiveHoursChart() {
 
     async function loadChartDailyWithCache() {
       const cachedData = await getFromIndexedDB('dailyData');
-      if (cachedData) { loadChart('Daily', 'chart_div_daily', cachedData); }
-      fetchBackendJson('view=Daily').then(newData => {
+      const cachedWatch = (typeof getFromIndexedDB === 'function')
+        ? await getFromIndexedDB('watchData').catch(() => null)
+        : null;
+
+      if ((Array.isArray(cachedWatch) && cachedWatch.length > 0) && typeof buildMultiDaySessionHistory === 'function') {
+        _dailySessionHistoryByLabel = _indexDailySessionHistory(buildMultiDaySessionHistory(cachedWatch, null, cachedData || []));
+      }
+
+      if (cachedData) { drawDailyAnalyticsChart(cachedData, 'chart_div_daily', getThemeColors()); }
+
+      const dailyPromise = fetchBackendJson('view=Daily').then(newData => {
         if (Array.isArray(newData)) saveToIndexedDB('dailyData', newData);
-        loadChart('Daily', 'chart_div_daily', newData);
-      }).catch(() => {
-        const el = document.getElementById('chart_div_daily');
-        if (!cachedData && el) el.innerHTML = '<div style="text-align:center;padding:20px;color:var(--danger);font-size:12px;">Error loading chart</div>';
+        return newData;
+      });
+
+      const timedPromise = (typeof fetchMultiDaySessionHistory === 'function')
+        ? fetchBackendJson('action=getWatchData')
+            .catch(() => (Array.isArray(cachedWatch) ? cachedWatch : []))
+            .then(watchRows => {
+              if (Array.isArray(watchRows) && typeof saveToIndexedDB === 'function') {
+                saveToIndexedDB('watchData', watchRows);
+              }
+              return fetchMultiDaySessionHistory(watchRows, cachedData);
+            })
+            .catch(() => null)
+        : Promise.resolve(null);
+
+      Promise.allSettled([dailyPromise, timedPromise]).then(([dailyRes, timedRes]) => {
+        if (timedRes.status === 'fulfilled' && Array.isArray(timedRes.value)) {
+          _dailySessionHistoryByLabel = _indexDailySessionHistory(timedRes.value);
+        }
+        const finalDaily = (dailyRes.status === 'fulfilled' && Array.isArray(dailyRes.value)) ? dailyRes.value : cachedData;
+        if (finalDaily || _dailySessionHistoryByLabel.size > 0) {
+          drawDailyAnalyticsChart(finalDaily || [], 'chart_div_daily', getThemeColors());
+        } else {
+          const el = document.getElementById('chart_div_daily');
+          if (el) el.innerHTML = '<div style="text-align:center;padding:20px;color:var(--danger);font-size:12px;">Error loading chart</div>';
+        }
       });
     }
 
