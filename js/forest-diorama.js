@@ -1641,85 +1641,85 @@
       return pref[r1 * stride + c1] - pref[r0 * stride + c1] - pref[r1 * stride + c0] + pref[r0 * stride + c0];
     };
 
-    // Rank rectangle shapes (h x w) favoring minimal wasted area, squareness, and avoiding 1D lines for k >= 3
-    const dims = [];
+    // Evaluate all compact rectangular shapes (h x w) across all positions, prioritizing
+    // forefront depth (avg r+c) while preserving square/rectangular same-day clusters.
+    const maxDiag = 2 * (N - 1);
+    let bestScore = Infinity;
+    let bestPicked = null;
+
+    const getPickedForBox = (r0, c0, h, w, isSolid) => {
+      const boxCells = [];
+      const centerR = r0 + (h - 1) / 2;
+      const centerC = c0 + (w - 1) / 2;
+      for (let r = r0; r < r0 + h; r++) {
+        for (let c = c0; c < c0 + w; c++) {
+          if (freeKeySet.has(`${r},${c}`)) {
+            boxCells.push({ r, c });
+          }
+        }
+      }
+      if (!isSolid && boxCells.length > targetCount) {
+        boxCells.sort((a, b) => {
+          const da = Math.abs(a.r - centerR) + Math.abs(a.c - centerC);
+          const db = Math.abs(b.r - centerR) + Math.abs(b.c - centerC);
+          return da - db || (b.r + b.c) - (a.r + a.c) || b.r - a.r;
+        });
+      } else {
+        boxCells.sort((a, b) => (b.r + b.c) - (a.r + a.c) || b.r - a.r);
+      }
+      return boxCells.slice(0, targetCount);
+    };
+
     for (let h = 1; h <= N; h++) {
       for (let w = 1; w <= N; w++) {
         if (h * w < targetCount) continue;
         const waste = h * w - targetCount;
+        // Skip overly bloated bounding boxes once we already have a candidate
+        if (bestPicked && waste > targetCount + 2) continue;
         const linePenalty = (targetCount >= 3 && (h === 1 || w === 1)) ? 12 : 0;
-        const baseScore = waste * 2 + Math.abs(h - w) * 3 + linePenalty;
-        dims.push({ h, w, baseScore });
-      }
-    }
-    dims.sort((a, b) => a.baseScore - b.baseScore || (a.h * a.w) - (b.h * b.w) || a.h - b.h);
+        const shapeBase = waste * 0.4 + Math.abs(h - w) * 0.5 + linePenalty;
+        if (shapeBase >= bestScore) continue;
 
-    let bestScore = Infinity;
-    let bestPlacement = null;
+        const maxR0 = N - h;
+        const maxC0 = N - w;
 
-    for (let i = 0; i < dims.length; i++) {
-      const { h, w, baseScore } = dims[i];
-      if (baseScore >= bestScore) break;
+        // Scan from forefront (highest r0+c0) toward back
+        for (let sum = maxR0 + maxC0; sum >= 0; sum--) {
+          // Upper-bound avgDepth inside this diagonal position to skip impossible boxes quickly
+          const maxPossibleAvgDepth = sum + (h - 1) + (w - 1);
+          const optimisticDepthDist = Math.max(0, maxDiag - maxPossibleAvgDepth);
+          if (optimisticDepthDist * 2.0 + shapeBase >= bestScore) break;
 
-      const maxR0 = N - h;
-      const maxC0 = N - w;
-      let foundSolidForDim = false;
+          const rStart = Math.max(0, sum - maxC0);
+          const rEnd = Math.min(maxR0, sum);
+          for (let r0 = rEnd; r0 >= rStart; r0--) {
+            const c0 = sum - r0;
+            const freeInBox = countFree(r0, c0, h, w);
+            if (freeInBox < targetCount) continue;
 
-      // Scan from forefront (highest r0+c0) toward the back so newest clusters sit in front
-      for (let sum = maxR0 + maxC0; sum >= 0 && !foundSolidForDim; sum--) {
-        const rStart = Math.max(0, sum - maxC0);
-        const rEnd = Math.min(maxR0, sum);
-        for (let r0 = rEnd; r0 >= rStart; r0--) {
-          const c0 = sum - r0;
-          const freeInBox = countFree(r0, c0, h, w);
-          if (freeInBox < targetCount) continue;
+            const isSolid = freeInBox === h * w;
+            const shapeScore = shapeBase + (isSolid ? 0 : 0.6);
+            if (shapeScore >= bestScore) continue;
 
-          const isSolid = freeInBox === h * w;
-          const score = baseScore + (isSolid ? 0 : 1.5);
-          if (score < bestScore) {
-            bestScore = score;
-            bestPlacement = { r0, c0, h, w, isSolid };
-            if (isSolid) {
-              foundSolidForDim = true;
-              break;
+            const picked = getPickedForBox(r0, c0, h, w, isSolid);
+            let depthSum = 0;
+            for (let p = 0; p < picked.length; p++) {
+              depthSum += picked[p].r + picked[p].c;
+            }
+            const avgDepth = depthSum / picked.length;
+            const score = (maxDiag - avgDepth) * 2.0 + shapeScore;
+            if (score < bestScore) {
+              bestScore = score;
+              bestPicked = picked;
             }
           }
         }
       }
-
-      if (bestPlacement && bestPlacement.isSolid && bestScore <= baseScore) {
-        break;
-      }
     }
 
-    if (!bestPlacement) return [];
-
-    const { r0, c0, h, w, isSolid } = bestPlacement;
-    const candidates = [];
-    const centerR = r0 + (h - 1) / 2;
-    const centerC = c0 + (w - 1) / 2;
-    for (let r = r0; r < r0 + h; r++) {
-      for (let c = c0; c < c0 + w; c++) {
-        if (freeKeySet.has(`${r},${c}`)) {
-          candidates.push({ r, c });
-        }
-      }
-    }
-
-    if (!isSolid && candidates.length > targetCount) {
-      candidates.sort((a, b) => {
-        const da = Math.abs(a.r - centerR) + Math.abs(a.c - centerC);
-        const db = Math.abs(b.r - centerR) + Math.abs(b.c - centerC);
-        return da - db || (b.r + b.c) - (a.r + a.c) || b.r - a.r;
-      });
-    } else {
-      // Order solid-box slots from forefront (highest r+c) toward back so any leftover tile sits behind
-      candidates.sort((a, b) => (b.r + b.c) - (a.r + a.c) || b.r - a.r);
-    }
-
-    const picked = candidates.slice(0, targetCount);
-    picked.sort((a, b) => (b.r + b.c) - (a.r + a.c) || b.r - a.r);
-    return picked;
+    if (!bestPicked) return [];
+    bestPicked.sort((a, b) => (b.r + b.c) - (a.r + a.c) || b.r - a.r);
+    return bestPicked;
   }
 
   function getStaticGroveLayout(N, items, state) {
