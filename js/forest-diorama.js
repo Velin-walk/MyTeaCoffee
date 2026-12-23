@@ -1722,20 +1722,137 @@
     return bestPicked;
   }
 
-  function getStaticGroveLayout(N, items, state) {
+  function blockNeighborsForDay(blockedSet, slots, mode) {
+    if (mode === 'none') return;
+    const isDiag = mode === '8';
+    for (let i = 0; i < slots.length; i++) {
+      const { r, c } = slots[i];
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          if (!isDiag && Math.abs(dr) + Math.abs(dc) > 1) continue;
+          blockedSet.add(`${r + dr},${c + dc}`);
+        }
+      }
+    }
+  }
+
+  function buildAvailableSet(freeKeySet, blockedSet) {
+    if (blockedSet.size === 0) return freeKeySet;
+    const avail = new Set();
+    freeKeySet.forEach((key) => {
+      if (!blockedSet.has(key)) avail.add(key);
+    });
+    return avail;
+  }
+
+  function isClusterConnected(slots) {
+    if (slots.length <= 1) return true;
+    const keySet = new Set(slots.map((s) => `${s.r},${s.c}`));
+    const visited = new Set();
+    const queue = [slots[0]];
+    visited.add(`${slots[0].r},${slots[0].c}`);
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let d = 0; d < 4; d++) {
+        const nk = `${cur.r + dirs[d][0]},${cur.c + dirs[d][1]}`;
+        if (keySet.has(nk) && !visited.has(nk)) {
+          visited.add(nk);
+          queue.push({ r: cur.r + dirs[d][0], c: cur.c + dirs[d][1] });
+        }
+      }
+    }
+    return visited.size === slots.length;
+  }
+
+  function tryPlaceDayGroups(N, dayGroups, treeSlots, strictGapMode) {
+    const freeKeySet = new Set(treeSlots.map((s) => `${s.r},${s.c}`));
+    const blocked8 = new Set();
+    const blocked4 = new Set();
+    const occupiedMap = new Map();
+    let allSpaced = true;
+
+    for (let g = 0; g < dayGroups.length; g++) {
+      const grp = dayGroups[g];
+      const count = grp.entries.length;
+      let chosen = null;
+
+      if (strictGapMode === '8') {
+        const avail8 = buildAvailableSet(freeKeySet, blocked8);
+        if (avail8.size < count) return null;
+        const cand = findBestClusterSlots(N, count, avail8);
+        if (cand.length < count || !isClusterConnected(cand)) return null;
+        chosen = cand;
+      } else if (strictGapMode === '4') {
+        const avail4 = buildAvailableSet(freeKeySet, blocked4);
+        if (avail4.size < count) return null;
+        const cand = findBestClusterSlots(N, count, avail4);
+        if (cand.length < count || !isClusterConnected(cand)) return null;
+        chosen = cand;
+      } else {
+        // Fallback mode: prefer 8-neighbor gap, then 4-neighbor gap, then any free tile
+        const avail8 = dayGroups.length > 1 ? buildAvailableSet(freeKeySet, blocked8) : freeKeySet;
+        if (avail8.size >= count) {
+          const cand = findBestClusterSlots(N, count, avail8);
+          if (cand.length === count) chosen = cand;
+        }
+        if (!chosen && dayGroups.length > 1) {
+          const avail4 = buildAvailableSet(freeKeySet, blocked4);
+          if (avail4.size >= count) {
+            const cand = findBestClusterSlots(N, count, avail4);
+            if (cand.length === count) chosen = cand;
+          }
+        }
+        if (!chosen) {
+          allSpaced = false;
+          let offset = 0;
+          while (offset < count && freeKeySet.size > 0) {
+            const remaining = count - offset;
+            const cand = findBestClusterSlots(N, remaining, freeKeySet);
+            if (cand.length === 0) break;
+            for (let i = 0; i < cand.length; i++) {
+              const slot = cand[i];
+              const entry = grp.entries[offset + i];
+              const key = `${slot.r},${slot.c}`;
+              freeKeySet.delete(key);
+              occupiedMap.set(key, { item: entry.item, idx: entry.idx });
+            }
+            blockNeighborsForDay(blocked8, cand, '8');
+            blockNeighborsForDay(blocked4, cand, '4');
+            offset += cand.length;
+          }
+          while (offset < count) {
+            const entry = grp.entries[offset];
+            const slot = treeSlots[entry.idx % treeSlots.length];
+            occupiedMap.set(`${slot.r},${slot.c}`, { item: entry.item, idx: entry.idx });
+            offset++;
+          }
+          continue;
+        }
+      }
+
+      for (let i = 0; i < chosen.length; i++) {
+        const slot = chosen[i];
+        const entry = grp.entries[i];
+        const key = `${slot.r},${slot.c}`;
+        freeKeySet.delete(key);
+        occupiedMap.set(key, { item: entry.item, idx: entry.idx });
+      }
+      blockNeighborsForDay(blocked8, chosen, '8');
+      blockNeighborsForDay(blocked4, chosen, '4');
+    }
+
+    return { occupiedMap, allSpaced };
+  }
+
+  function getStaticGroveLayout(items, state) {
     const orderedItems = items.slice();
-    const layoutKey = `${N}:${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
+    const layoutKey = `${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
     if (state && state.cachedLayout && state.cachedLayout.key === layoutKey) {
       return state.cachedLayout;
     }
-
-    const { ponds, pondTileKeys } = buildForestPonds(N, orderedItems.length);
-    const { streams, streamTileKeys, streamCellMap } = buildForestStreams(N, ponds, pondTileKeys);
-    const { trailTileKeys, trailCellMap, trailHeadEdges } = buildForestTrails(N, ponds, pondTileKeys);
-    const steplandLevels = buildSteplandGrid(N, ponds, streams);
-    const allSlots = buildTileSlots(N);
-    const slots = allSlots.filter((s) => !pondTileKeys.has(`${s.r},${s.c}`));
-    const treeSlots = slots.length > 0 ? slots : allSlots;
 
     const dayGroups = [];
     const dayGroupMap = new Map();
@@ -1760,30 +1877,67 @@
       grp.entries.sort((a, b) => b.ts - a.ts || b.idx - a.idx);
     });
 
-    const freeKeySet = new Set(treeSlots.map((s) => `${s.r},${s.c}`));
-    const occupiedMap = new Map();
-    dayGroups.forEach((grp) => {
-      let offset = 0;
-      while (offset < grp.entries.length && freeKeySet.size > 0) {
-        const remaining = grp.entries.length - offset;
-        const chosen = findBestClusterSlots(N, remaining, freeKeySet);
-        if (chosen.length === 0) break;
-        for (let i = 0; i < chosen.length; i++) {
-          const slot = chosen[i];
-          const entry = grp.entries[offset + i];
-          const key = `${slot.r},${slot.c}`;
-          freeKeySet.delete(key);
-          occupiedMap.set(key, { item: entry.item, idx: entry.idx });
+    const baseN = computeGridSize(orderedItems.length);
+    let N = baseN;
+    let ponds = [];
+    let pondTileKeys = new Set();
+    let occupiedMap = new Map();
+
+    const buildForN = (candN) => {
+      const p = buildForestPonds(candN, orderedItems.length);
+      const allSlots = buildTileSlots(candN);
+      const slots = allSlots.filter((s) => !p.pondTileKeys.has(`${s.r},${s.c}`));
+      const treeSlots = slots.length > 0 ? slots : allSlots;
+      return { ponds: p.ponds, pondTileKeys: p.pondTileKeys, treeSlots };
+    };
+
+    if (dayGroups.length <= 1) {
+      const built = buildForN(baseN);
+      N = baseN;
+      ponds = built.ponds;
+      pondTileKeys = built.pondTileKeys;
+      const res = tryPlaceDayGroups(baseN, dayGroups, built.treeSlots, 'fallback');
+      occupiedMap = res.occupiedMap;
+    } else {
+      // Find the smallest grid size that separates each day's cluster with a 1-tile grass gap
+      let paddedArea = 0;
+      dayGroups.forEach((grp) => {
+        const k = grp.entries.length;
+        const w = Math.ceil(Math.sqrt(k));
+        const h = Math.ceil(k / w);
+        paddedArea += (h + 1) * (w + 1);
+      });
+      const minSpacedN = Math.max(baseN + 1, Math.ceil(Math.sqrt(paddedArea)) - 1);
+      const maxSpacedN = Math.max(minSpacedN + 3, Math.ceil(Math.sqrt(orderedItems.length * 2.8)));
+      let placed = false;
+
+      // Pass 1: orthogonal 1-tile gap keeps grids compact while clearly separating days
+      for (let candN = minSpacedN; candN <= maxSpacedN; candN++) {
+        const built = buildForN(candN);
+        const res = tryPlaceDayGroups(candN, dayGroups, built.treeSlots, '4');
+        if (res) {
+          N = candN;
+          ponds = built.ponds;
+          pondTileKeys = built.pondTileKeys;
+          occupiedMap = res.occupiedMap;
+          placed = true;
+          break;
         }
-        offset += chosen.length;
       }
-      while (offset < grp.entries.length) {
-        const entry = grp.entries[offset];
-        const slot = treeSlots[entry.idx % treeSlots.length];
-        occupiedMap.set(`${slot.r},${slot.c}`, { item: entry.item, idx: entry.idx });
-        offset++;
+
+      if (!placed) {
+        const built = buildForN(maxSpacedN);
+        N = maxSpacedN;
+        ponds = built.ponds;
+        pondTileKeys = built.pondTileKeys;
+        const res = tryPlaceDayGroups(maxSpacedN, dayGroups, built.treeSlots, 'fallback');
+        occupiedMap = res.occupiedMap;
       }
-    });
+    }
+
+    const { streams, streamTileKeys, streamCellMap } = buildForestStreams(N, ponds, pondTileKeys);
+    const { trailTileKeys, trailCellMap, trailHeadEdges } = buildForestTrails(N, ponds, pondTileKeys);
+    const steplandLevels = buildSteplandGrid(N, ponds, streams);
 
     // Edge lookup for quick stream-rim avoidance when placing outer perimeter stones
     const streamBorderEdges = new Set();
@@ -1800,6 +1954,7 @@
 
     const layout = {
       key: layoutKey,
+      N,
       orderedItems,
       ponds,
       pondTileKeys,
@@ -1817,7 +1972,9 @@
     return layout;
   }
 
-  function computePlatformGeometry(N, items, state, lite) {
+  function computePlatformGeometry(items, state, lite) {
+    const layout = getStaticGroveLayout(items, state);
+    const N = layout.N;
     const diamondW = N * TILE_W;
     const diamondH = N * TILE_H;
     const svgW = diamondW + PADDING_X * 2;
@@ -1843,7 +2000,7 @@
       steplandLevels,
       occupiedMap,
       streamBorderEdges
-    } = getStaticGroveLayout(N, items, state);
+    } = layout;
 
     // 4 platform corners in clockwise grid order (base level = 0)
     const corners = [
@@ -2138,6 +2295,7 @@
     });
 
     return {
+      N,
       svgW,
       svgH,
       shadowPts,
@@ -2656,8 +2814,8 @@
     state.latestOpts = opts;
     bindContainerInteractions(container, state);
 
-    const N = computeGridSize(items.length);
-    const geom = computePlatformGeometry(N, items, state, false);
+    const geom = computePlatformGeometry(items, state, false);
+    const N = geom.N;
     state.tilePtsByIdx = geom.tilePtsByIdx;
     state.latestGeom = geom;
 
