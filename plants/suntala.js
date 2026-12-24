@@ -71,24 +71,22 @@
         <ellipse cx="52" cy="37" rx="2" ry="1.1" fill="#aed581" opacity="0.85"/>
         <ellipse cx="68" cy="62" rx="2" ry="1.1" fill="#9ccc65" opacity="0.85" transform="rotate(22 68 62)"/>
         <!-- Oranges nestled in the canopy -->
-        <circle cx="40" cy="60" r="4" fill="#fb8c00"/>
-        <circle cx="40" cy="60" r="4" fill="none" stroke="#e65100" stroke-width="0.6" opacity="0.7"/>
-        <circle cx="38.8" cy="58.8" r="1.2" fill="#ffcc80" opacity="0.9"/>
-        <circle cx="57" cy="64" r="4.2" fill="#f57c00"/>
-        <circle cx="57" cy="64" r="4.2" fill="none" stroke="#e65100" stroke-width="0.6" opacity="0.7"/>
-        <circle cx="55.8" cy="62.8" r="1.2" fill="#ffcc80" opacity="0.9"/>
-        <circle cx="50" cy="70" r="4" fill="#fb8c00"/>
-        <circle cx="50" cy="70" r="4" fill="none" stroke="#e65100" stroke-width="0.6" opacity="0.7"/>
-        <circle cx="48.8" cy="68.8" r="1.2" fill="#ffcc80" opacity="0.9"/>
-        <circle cx="30" cy="70" r="3.6" fill="#f57c00"/>
-        <circle cx="30" cy="70" r="3.6" fill="none" stroke="#e65100" stroke-width="0.6" opacity="0.7"/>
-        <circle cx="28.9" cy="68.9" r="1" fill="#ffcc80" opacity="0.9"/>
-        <circle cx="69" cy="69" r="3.6" fill="#fb8c00"/>
-        <circle cx="69" cy="69" r="3.6" fill="none" stroke="#e65100" stroke-width="0.6" opacity="0.7"/>
-        <circle cx="67.9" cy="67.9" r="1" fill="#ffcc80" opacity="0.9"/>
-        <circle cx="47" cy="47" r="3.4" fill="#ffa726"/>
-        <circle cx="47" cy="47" r="3.4" fill="none" stroke="#e65100" stroke-width="0.6" opacity="0.7"/>
-        <circle cx="45.9" cy="45.9" r="1" fill="#ffe0b2" opacity="0.9"/>
+        <circle cx="56" cy="59" r="8.5" fill="#fb8c00"/>
+        <circle cx="56" cy="59" r="8.5" fill="none" stroke="#e65100" stroke-width="0.8" opacity="0.75"/>
+        <circle cx="53.3" cy="56" r="2.4" fill="#ffcc80" opacity="0.9"/>
+        <ellipse cx="56" cy="50.9" rx="1.75" ry="0.9" fill="#33691e"/>
+        <circle cx="36" cy="63" r="8" fill="#f57c00"/>
+        <circle cx="36" cy="63" r="8" fill="none" stroke="#e65100" stroke-width="0.8" opacity="0.75"/>
+        <circle cx="33.4" cy="60.3" r="2.25" fill="#ffcc80" opacity="0.9"/>
+        <ellipse cx="36" cy="55.4" rx="1.6" ry="0.9" fill="#33691e"/>
+        <circle cx="47" cy="45" r="7.25" fill="#ffa726"/>
+        <circle cx="47" cy="45" r="7.25" fill="none" stroke="#e65100" stroke-width="0.75" opacity="0.75"/>
+        <circle cx="44.6" cy="42.6" r="2" fill="#ffe0b2" opacity="0.9"/>
+        <ellipse cx="47" cy="38.2" rx="1.5" ry="0.75" fill="#33691e"/>
+        <circle cx="70.5" cy="66.5" r="6.9" fill="#f57c00"/>
+        <circle cx="70.5" cy="66.5" r="6.9" fill="none" stroke="#e65100" stroke-width="0.75" opacity="0.75"/>
+        <circle cx="68.3" cy="64.1" r="1.9" fill="#ffcc80" opacity="0.9"/>
+        <ellipse cx="70.5" cy="60" rx="1.4" ry="0.75" fill="#33691e"/>
         <!-- Tiny blossom remnants -->
         <circle cx="61" cy="45" r="1.6" fill="#ffffff"/>
         <circle cx="61" cy="45" r="0.6" fill="#fbc02d"/>
