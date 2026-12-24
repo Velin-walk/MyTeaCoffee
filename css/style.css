@@ -408,9 +408,29 @@
     .daily-panel-chart {
       display: flex;
       flex-direction: column;
+      gap: 10px;
       position: relative;
       padding: 6px 6px 0;
       box-sizing: border-box;
+    }
+    .daily-chart-row {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+    }
+    .daily-chart-row-label {
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      opacity: 0.8;
+      padding: 0 4px 2px;
+      line-height: 1.1;
+      flex-shrink: 0;
     }
     .daily-bars-stage {
       flex: 1;
@@ -422,7 +442,7 @@
       gap: clamp(8px, 2vw, 14px);
       overflow-x: auto;
       overflow-y: hidden;
-      padding: 20px 6px 4px;
+      padding: 22px 6px 2px;
       box-sizing: border-box;
       scrollbar-width: thin;
       border-bottom: 1.5px solid var(--daily-baseline-color, var(--primary));

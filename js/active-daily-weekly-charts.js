@@ -893,59 +893,79 @@ async function loadActiveHoursChart() {
         const plottedBreakMax = panel.sessions.reduce((m, s) => Math.max(m, Math.min(s.breakAfterHrs || 0, breakCapHrs)), 0);
         const scaleMax = Math.max(studyMax, plottedBreakMax, 0.25);
 
-        const barsHtml = panel.sessions.map((s, sIdx) => {
-          const studyPct = Math.max(2, Math.min(100, (s.hrs / scaleMax) * 92));
-          const studyLabel = _formatCompactBarDuration(s.hrs);
-          const studyTimeRange = (s.start !== null && s.end !== null)
-            ? ` (${_formatDecimalClock(s.start)} – ${_formatDecimalClock(s.end)})`
-            : '';
-          const studyTip = `Session ${sIdx + 1}: ${studyLabel}${studyTimeRange}${panel.isShadow ? ' (Preview)' : ''}`;
-          const opacity = panel.isShadow ? '0.45' : '0.86';
-
-          let breakHtml = '';
-          if (s.breakAfterHrs >= (1 / 60)) {
-            const isCapped = s.breakAfterHrs > breakCapHrs;
-            const plottedBreak = isCapped ? breakCapHrs : s.breakAfterHrs;
-            const breakPct = Math.max(2, Math.min(96, (plottedBreak / scaleMax) * 92));
-            const breakLabel = _formatCompactBarDuration(s.breakAfterHrs);
-            const breakRange = (s.breakStart !== null && s.breakEnd !== null)
-              ? ` (${_formatDecimalClock(s.breakStart)} – ${_formatDecimalClock(s.breakEnd)})`
+        const buildRowHtml = (rowSessions, startIdx) => {
+          const barsHtml = rowSessions.map((s, localIdx) => {
+            const sIdx = startIdx + localIdx;
+            const studyPct = Math.max(2, Math.min(100, (s.hrs / scaleMax) * 92));
+            const studyLabel = _formatCompactBarDuration(s.hrs);
+            const studyTimeRange = (s.start !== null && s.end !== null)
+              ? ` (${_formatDecimalClock(s.start)} – ${_formatDecimalClock(s.end)})`
               : '';
-            const breakTip = `Break after S${sIdx + 1}: ${breakLabel}${breakRange}`;
-            breakHtml = `
-              <div class="daily-bar-slot daily-break-slot">
-                <span class="daily-bar-val">${breakLabel}</span>
-                <div class="daily-break-bar${isCapped ? ' is-capped' : ''}" style="height:${breakPct.toFixed(2)}%;" title="${breakTip}" aria-label="${breakTip}"></div>
+            const studyTip = `Session ${sIdx + 1}: ${studyLabel}${studyTimeRange}${panel.isShadow ? ' (Preview)' : ''}`;
+            const opacity = panel.isShadow ? '0.45' : '0.86';
+
+            let breakHtml = '';
+            if (s.breakAfterHrs >= (1 / 60)) {
+              const isCapped = s.breakAfterHrs > breakCapHrs;
+              const plottedBreak = isCapped ? breakCapHrs : s.breakAfterHrs;
+              const breakPct = Math.max(2, Math.min(96, (plottedBreak / scaleMax) * 92));
+              const breakLabel = _formatCompactBarDuration(s.breakAfterHrs);
+              const breakRange = (s.breakStart !== null && s.breakEnd !== null)
+                ? ` (${_formatDecimalClock(s.breakStart)} – ${_formatDecimalClock(s.breakEnd)})`
+                : '';
+              const breakTip = `Break after S${sIdx + 1}: ${breakLabel}${breakRange}`;
+              breakHtml = `
+                <div class="daily-bar-slot daily-break-slot">
+                  <span class="daily-bar-val">${breakLabel}</span>
+                  <div class="daily-break-bar${isCapped ? ' is-capped' : ''}" style="height:${breakPct.toFixed(2)}%;" title="${breakTip}" aria-label="${breakTip}"></div>
+                </div>`;
+            }
+
+            return `
+              <div class="daily-bar-pair">
+                <div class="daily-bar-pair-bars">
+                  <div class="daily-bar-slot daily-study-slot">
+                    <span class="daily-bar-val">${studyLabel}</span>
+                    <div class="daily-study-bar" style="height:${studyPct.toFixed(2)}%;background:${s.color};opacity:${opacity};" title="${studyTip}" aria-label="${studyTip}"></div>
+                  </div>
+                  ${breakHtml}
+                </div>
               </div>`;
-          }
+          }).join('');
+
+          const axisHtml = rowSessions.map((s, localIdx) => {
+            const sIdx = startIdx + localIdx;
+            const hasBreak = s.breakAfterHrs >= (1 / 60);
+            const pairClass = hasBreak ? 'daily-pair-axis-label has-break' : 'daily-pair-axis-label';
+            return `<span class="${pairClass}" data-pair-idx="${sIdx}">S${sIdx + 1}</span>`;
+          }).join('');
+
+          const rangeLabel = rowSessions.length === 0
+            ? '—'
+            : (rowSessions.length === 1
+                ? `S${startIdx + 1}`
+                : `S${startIdx + 1}–S${startIdx + rowSessions.length}`);
 
           return `
-            <div class="daily-bar-pair">
-              <div class="daily-bar-pair-bars">
-                <div class="daily-bar-slot daily-study-slot">
-                  <span class="daily-bar-val">${studyLabel}</span>
-                  <div class="daily-study-bar" style="height:${studyPct.toFixed(2)}%;background:${s.color};opacity:${opacity};" title="${studyTip}" aria-label="${studyTip}"></div>
-                </div>
-                ${breakHtml}
-              </div>
+            <div class="daily-chart-row">
+              <div class="daily-chart-row-label">${rangeLabel}</div>
+              <div class="daily-bars-stage">${barsHtml}</div>
+              <div class="daily-pair-axis-row">${axisHtml}</div>
             </div>`;
-        }).join('');
+        };
 
-        const axisHtml = panel.sessions.map((s, sIdx) => {
-          const hasBreak = s.breakAfterHrs >= (1 / 60);
-          const pairClass = hasBreak ? 'daily-pair-axis-label has-break' : 'daily-pair-axis-label';
-          return `<span class="${pairClass}" data-pair-idx="${sIdx}">S${sIdx + 1}</span>`;
-        }).join('');
+        const splitIdx = Math.ceil(panel.sessions.length / 2);
+        const topSessions = panel.sessions.slice(0, splitIdx);
+        const bottomSessions = panel.sessions.slice(splitIdx);
 
         chartEl.style.setProperty('--daily-baseline-color', themeColors.primary);
         chartEl.style.setProperty('--daily-label-color', themeColors.primary);
-        chartEl.innerHTML = `
-          <div class="daily-bars-stage">${barsHtml}</div>
-          <div class="daily-pair-axis-row">${axisHtml}</div>`;
+        chartEl.innerHTML = buildRowHtml(topSessions, 0) + buildRowHtml(bottomSessions, splitIdx);
 
-        const stageEl = chartEl.querySelector('.daily-bars-stage');
-        const axisRowEl = chartEl.querySelector('.daily-pair-axis-row');
-        if (stageEl && axisRowEl) {
+        chartEl.querySelectorAll('.daily-chart-row').forEach(rowEl => {
+          const stageEl = rowEl.querySelector('.daily-bars-stage');
+          const axisRowEl = rowEl.querySelector('.daily-pair-axis-row');
+          if (!stageEl || !axisRowEl) return;
           const pairNodes = stageEl.querySelectorAll('.daily-bar-pair');
           const axisNodes = axisRowEl.querySelectorAll('.daily-pair-axis-label');
           pairNodes.forEach((pNode, pIdx) => {
@@ -960,7 +980,65 @@ async function loadActiveHoursChart() {
           stageEl.addEventListener('scroll', () => {
             axisRowEl.scrollLeft = stageEl.scrollLeft;
           }, { passive: true });
-        }
+
+          // Stagger overlapping value labels vertically so they stay readable
+          const labelEls = Array.from(stageEl.querySelectorAll('.daily-bar-val'));
+          if (labelEls.length > 1) {
+            const stageTop = stageEl.getBoundingClientRect().top;
+            const hPad = 3;
+            const vPad = 2;
+            const items = labelEls.map(el => {
+              const r = el.getBoundingClientRect();
+              return { el, left: r.left, right: r.right, top: r.top, bottom: r.bottom, lift: 0 };
+            });
+
+            for (let pass = 0; pass < 4; pass++) {
+              let moved = false;
+              for (let i = 0; i < items.length; i++) {
+                for (let j = i + 1; j < items.length; j++) {
+                  const a = items[i];
+                  const b = items[j];
+                  const overlapX = Math.min(a.right + hPad, b.right + hPad) - Math.max(a.left - hPad, b.left - hPad);
+                  const overlapY = Math.min(a.bottom + vPad, b.bottom + vPad) - Math.max(a.top, b.top);
+                  if (overlapX > 0 && overlapY > 0) {
+                    // Lift whichever label already sits higher (matches bar height order)
+                    const higher = a.top <= b.top ? a : b;
+                    const lower = higher === a ? b : a;
+                    const needed = Math.ceil(higher.bottom - (lower.top - vPad));
+                    if (needed > 0) {
+                      const maxLift = Math.max(0, Math.floor(higher.top - (stageTop + 1)));
+                      const delta = Math.min(needed, maxLift);
+                      if (delta > 0) {
+                        higher.top -= delta;
+                        higher.bottom -= delta;
+                        higher.lift += delta;
+                        moved = true;
+                      } else {
+                        // Fallback if higher label is at the top edge: lift the other only if it fits above stageTop
+                        const altMax = Math.max(0, Math.floor(lower.top - (stageTop + 1)));
+                        const altNeed = Math.ceil(lower.bottom - (higher.top - vPad));
+                        const altDelta = Math.min(altNeed, altMax);
+                        if (altDelta > 0) {
+                          lower.top -= altDelta;
+                          lower.bottom -= altDelta;
+                          lower.lift += altDelta;
+                          moved = true;
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              if (!moved) break;
+            }
+
+            items.forEach(item => {
+              if (item.lift > 0) {
+                item.el.style.transform = `translateY(-${item.lift}px)`;
+              }
+            });
+          }
+        });
       };
 
       const drawVisibleDailyPanels = () => {
