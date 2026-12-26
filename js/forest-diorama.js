@@ -1123,7 +1123,7 @@
   }
 
   function buildSteplandGrid(N, ponds, streams) {
-    const numLevels = N <= 4 ? 3 : (N <= 6 ? 4 : 5);
+    const numLevels = N <= 4 ? 5 : (N <= 6 ? 6 : (N <= 10 ? 7 : 8));
     const levels = [];
 
     for (let r = 0; r < N; r++) {
@@ -1131,24 +1131,90 @@
       for (let c = 0; c < N; c++) {
         const un = (c + 0.5) / N;
         const vn = (r + 0.5) / N;
-        // Natural curved hillside terrace contour sloping gently from upper ridge to lower terraces
-        const slope = 1 - (un * 0.54 + vn * 0.46);
+        // Dramatic sculpted terrain with back-ridge amphitheater slope, twin hills, and a lower valley basin
+        const slope = (1 - (un * 0.42 + vn * 0.58)) * 0.48;
+        const hill1 = 0.42 * Math.exp(-((un - 0.26) * (un - 0.26) + (vn - 0.28) * (vn - 0.28)) / 0.065);
+        const hill2 = 0.36 * Math.exp(-((un - 0.78) * (un - 0.78) + (vn - 0.32) * (vn - 0.32)) / 0.055);
+        const hill3 = 0.26 * Math.exp(-((un - 0.22) * (un - 0.22) + (vn - 0.76) * (vn - 0.76)) / 0.048);
+        const valley = -0.34 * Math.exp(-((un - 0.54) * (un - 0.54) + (vn - 0.58) * (vn - 0.58)) / 0.075);
         const contourWave =
-          0.14 * Math.sin(un * Math.PI * 1.55 + 0.35) +
-          0.10 * Math.cos(vn * Math.PI * 1.35 - 0.25) +
-          0.05 * Math.sin((un - vn) * Math.PI * 2.0);
-        const raw = Math.max(0, Math.min(0.999, slope + contourWave * 0.65));
+          0.18 * Math.sin(un * Math.PI * 2.6 + 0.4) * Math.cos(vn * Math.PI * 2.2 - 0.3) +
+          0.12 * Math.sin((un - vn) * Math.PI * 3.0) +
+          0.08 * Math.cos((un + vn) * Math.PI * 3.4 + 0.8);
+        const raw = Math.max(0, Math.min(0.999, slope + hill1 + hill2 + hill3 + valley + contourWave));
         row.push(Math.floor(raw * numLevels));
       }
       levels.push(row);
     }
 
-    // Flatten each pond onto a shared natural terrace shelf (never on the highest peak)
+    // Stamp deterministic randomly placed stepped mini pyramids in between hills and valleys
     const pondTileSet = new Set();
+    ponds.forEach((pond) => {
+      pond.tiles.forEach((t) => pondTileSet.add(`${t.r},${t.c}`));
+    });
+    const streamTileSet = new Set();
+    (streams || []).forEach((st) => {
+      (st.tiles || []).forEach((t) => streamTileSet.add(`${t.r},${t.c}`));
+    });
+
+    const pyramidTileSet = new Set();
+    const pyramidCount = N <= 5 ? 1 : (N <= 8 ? 2 : (N <= 12 ? 3 : Math.min(7, Math.floor(N / 3))));
+    const pyramidCenters = [];
+    const pad = N <= 5 ? 1 : 2;
+    const minSpacing = N <= 6 ? 2 : 3;
+
+    for (let pass = 0; pass < 2 && pyramidCenters.length < pyramidCount; pass++) {
+      const requireCleanRing = pass === 0;
+      const maxAttempts = pyramidCount * 16;
+      for (let attempt = 0; attempt < maxAttempts && pyramidCenters.length < pyramidCount; attempt++) {
+        const seed = N * 313 + (pass * maxAttempts + attempt) * 79 + 41;
+        const pr = pad + Math.floor(seededRand(seed) * Math.max(1, N - pad * 2));
+        const pc = pad + Math.floor(seededRand(seed + 17) * Math.max(1, N - pad * 2));
+        if (pondTileSet.has(`${pr},${pc}`) || streamTileSet.has(`${pr},${pc}`)) continue;
+        if (pyramidCenters.some((p) => Math.max(Math.abs(p.r - pr), Math.abs(p.c - pc)) < minSpacing)) continue;
+
+        const peakH = (N >= 8 && seededRand(seed + 37) > 0.45) ? 3 : 2;
+        const baseLvl = levels[pr][pc];
+        const topLvl = Math.min(numLevels, baseLvl + peakH);
+        let conflict = false;
+        let dryOrtho = 0;
+        for (let dr = -1; dr <= 1 && !conflict; dr++) {
+          for (let dc = -1; dc <= 1 && !conflict; dc++) {
+            const rr = pr + dr;
+            const cc = pc + dc;
+            const inBounds = rr >= 0 && rr < N && cc >= 0 && cc < N;
+            const isWater = inBounds && (pondTileSet.has(`${rr},${cc}`) || streamTileSet.has(`${rr},${cc}`));
+            if (requireCleanRing) {
+              if (!inBounds || isWater) conflict = true;
+            } else if ((dr === 0 || dc === 0) && (dr !== 0 || dc !== 0) && inBounds && !isWater) {
+              dryOrtho++;
+            }
+          }
+        }
+        if (conflict || (!requireCleanRing && dryOrtho < 2)) continue;
+
+        pyramidCenters.push({ r: pr, c: pc });
+        const radius = topLvl - baseLvl >= 3 && N >= 8 ? 2 : 1;
+        for (let dr = -radius; dr <= radius; dr++) {
+          for (let dc = -radius; dc <= radius; dc++) {
+            const rr = pr + dr;
+            const cc = pc + dc;
+            if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
+            const key = `${rr},${cc}`;
+            if (pondTileSet.has(key) || streamTileSet.has(key)) continue;
+            const ring = Math.max(Math.abs(dr), Math.abs(dc));
+            const stepLvl = Math.max(levels[rr][cc], topLvl - ring);
+            levels[rr][cc] = Math.min(numLevels, stepLvl);
+            pyramidTileSet.add(key);
+          }
+        }
+      }
+    }
+
+    // Flatten each pond onto a shared natural terrace shelf (never on the highest peak)
     ponds.forEach((pond) => {
       let minLvl = numLevels - 2;
       pond.tiles.forEach((t) => {
-        pondTileSet.add(`${t.r},${t.c}`);
         if (levels[t.r] && typeof levels[t.r][t.c] === 'number') {
           minLvl = Math.min(minLvl, levels[t.r][t.c]);
         }
@@ -1177,18 +1243,21 @@
 
     enforceStreamSlopes();
 
-    // Smooth non-pond step transitions so adjacent terraces never jump more than 1 level
+    // Allow bolder terrace cliff drops (up to 2 levels) while keeping streams smoothly cascading
+    // and preserving crisp stepped mini pyramid silhouettes
+    const maxStepJump = N <= 5 ? 1 : 2;
     for (let pass = 0; pass < 3; pass++) {
       for (let r = 0; r < N; r++) {
         for (let c = 0; c < N; c++) {
-          if (pondTileSet.has(`${r},${c}`)) continue;
+          const key = `${r},${c}`;
+          if (pondTileSet.has(key) || pyramidTileSet.has(key)) continue;
           let minNb = levels[r][c];
           if (r > 0) minNb = Math.min(minNb, levels[r - 1][c]);
           if (r < N - 1) minNb = Math.min(minNb, levels[r + 1][c]);
           if (c > 0) minNb = Math.min(minNb, levels[r][c - 1]);
           if (c < N - 1) minNb = Math.min(minNb, levels[r][c + 1]);
-          if (levels[r][c] > minNb + 1) {
-            levels[r][c] = minNb + 1;
+          if (levels[r][c] > minNb + maxStepJump) {
+            levels[r][c] = minNb + maxStepJump;
           }
         }
       }
@@ -1199,8 +1268,8 @@
   }
 
   function getTerraceGrassColor(level, isEven) {
-    const evenPalette = ['#9ecc46', '#a8d650', '#b2df58', '#bce863', '#c4ef6e'];
-    const oddPalette = ['#8dbf3a', '#97c840', '#a1d147', '#abda52', '#b3e25c'];
+    const evenPalette = ['#82b434', '#8fc23b', '#9ccf44', '#a9db4d', '#b6e457', '#c2eb64', '#cef274', '#d8f784'];
+    const oddPalette = ['#73a52a', '#80b232', '#8ec03a', '#9bcc43', '#a7d64d', '#b4de59', '#c0e667', '#cbee76'];
     const idx = Math.max(0, Math.min(evenPalette.length - 1, level));
     return isEven ? evenPalette[idx] : oddPalette[idx];
   }
@@ -2216,8 +2285,8 @@
     const cosA = Math.cos(DEFAULT_YAW);
     const sinA = Math.sin(DEFAULT_YAW);
     const pitch = DEFAULT_PITCH;
-    const wallDepth = Math.max(40, WALL_DEPTH * (1.28 - pitch * 0.24));
-    const stepH = 15.5 * pitch;
+    const wallDepth = Math.max(46, WALL_DEPTH * (1.36 - pitch * 0.24));
+    const stepH = 28 * pitch;
     const half = N / 2;
 
     const {
@@ -2251,8 +2320,18 @@
       if (pt.baseY > maxY) maxY = pt.baseY;
     }
 
+    // Account for elevated interior peaks so high ridges and tall tree canopies never clip
+    let peakElev = 0;
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        const py = projectIso(c + 0.5 - half, r + 0.5 - half, 0, 0, cosA, sinA, pitch).y - steplandLevels[r][c] * stepH;
+        if (py < minY) minY = py;
+        if (steplandLevels[r][c] * stepH > peakElev) peakElev = steplandLevels[r][c] * stepH;
+      }
+    }
+
     const padX = 54;
-    const padTop = 94;
+    const padTop = Math.max(94, Math.min(118, 92 + peakElev * 0.14));
     const padBottom = Math.ceil(wallDepth * 1.12) + 46;
     const svgW = Math.ceil((maxX - minX) + padX * 2);
     const svgH = Math.ceil((maxY - minY) + padTop + padBottom);
