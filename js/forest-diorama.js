@@ -1122,7 +1122,7 @@
     return { trailTileKeys, trailCellMap, trailHeadEdges };
   }
 
-  function buildSteplandGrid(N, ponds, streams) {
+  function buildSteplandGrid(N, ponds, streams, occupiedMap) {
     const numLevels = N <= 4 ? 5 : (N <= 6 ? 6 : (N <= 10 ? 7 : 8));
     const levels = [];
 
@@ -1147,7 +1147,7 @@
       levels.push(row);
     }
 
-    // Stamp deterministic randomly placed stepped mini pyramids in between hills and valleys
+    // Build one stepped mini pyramid for each day's group of plants
     const pondTileSet = new Set();
     ponds.forEach((pond) => {
       pond.tiles.forEach((t) => pondTileSet.add(`${t.r},${t.c}`));
@@ -1158,57 +1158,78 @@
     });
 
     const pyramidTileSet = new Set();
-    const pyramidCount = N <= 5 ? 1 : (N <= 8 ? 2 : (N <= 12 ? 3 : Math.min(7, Math.floor(N / 3))));
-    const pyramidCenters = [];
-    const pad = N <= 5 ? 1 : 2;
-    const minSpacing = N <= 6 ? 2 : 3;
+    if (occupiedMap && occupiedMap.size > 0) {
+      const tilesByDay = new Map();
+      occupiedMap.forEach((entry, key) => {
+        if (pondTileSet.has(key) || streamTileSet.has(key)) return;
+        const parts = key.split(',');
+        const r = Number(parts[0]);
+        const c = Number(parts[1]);
+        if (!Number.isFinite(r) || !Number.isFinite(c) || r < 0 || r >= N || c < 0 || c >= N) return;
+        const dayKey = getPlantDayKey(entry && entry.item);
+        let group = tilesByDay.get(dayKey);
+        if (!group) {
+          group = [];
+          tilesByDay.set(dayKey, group);
+        }
+        group.push({ r, c, key });
+      });
 
-    for (let pass = 0; pass < 2 && pyramidCenters.length < pyramidCount; pass++) {
-      const requireCleanRing = pass === 0;
-      const maxAttempts = pyramidCount * 16;
-      for (let attempt = 0; attempt < maxAttempts && pyramidCenters.length < pyramidCount; attempt++) {
-        const seed = N * 313 + (pass * maxAttempts + attempt) * 79 + 41;
-        const pr = pad + Math.floor(seededRand(seed) * Math.max(1, N - pad * 2));
-        const pc = pad + Math.floor(seededRand(seed + 17) * Math.max(1, N - pad * 2));
-        if (pondTileSet.has(`${pr},${pc}`) || streamTileSet.has(`${pr},${pc}`)) continue;
-        if (pyramidCenters.some((p) => Math.max(Math.abs(p.r - pr), Math.abs(p.c - pc)) < minSpacing)) continue;
+      tilesByDay.forEach((group) => {
+        if (group.length === 0) return;
+        let sumR = 0;
+        let sumC = 0;
+        let minLvl = numLevels;
+        for (let i = 0; i < group.length; i++) {
+          sumR += group[i].r;
+          sumC += group[i].c;
+          minLvl = Math.min(minLvl, levels[group[i].r][group[i].c]);
+        }
+        const meanR = sumR / group.length;
+        const meanC = sumC / group.length;
 
-        const peakH = (N >= 8 && seededRand(seed + 37) > 0.45) ? 3 : 2;
-        const baseLvl = levels[pr][pc];
-        const topLvl = Math.min(numLevels, baseLvl + peakH);
-        let conflict = false;
-        let dryOrtho = 0;
-        for (let dr = -1; dr <= 1 && !conflict; dr++) {
-          for (let dc = -1; dc <= 1 && !conflict; dc++) {
-            const rr = pr + dr;
-            const cc = pc + dc;
-            const inBounds = rr >= 0 && rr < N && cc >= 0 && cc < N;
-            const isWater = inBounds && (pondTileSet.has(`${rr},${cc}`) || streamTileSet.has(`${rr},${cc}`));
-            if (requireCleanRing) {
-              if (!inBounds || isWater) conflict = true;
-            } else if ((dr === 0 || dc === 0) && (dr !== 0 || dc !== 0) && inBounds && !isWater) {
-              dryOrtho++;
+        let center = group[0];
+        let bestDist = Infinity;
+        for (let i = 0; i < group.length; i++) {
+          const d = Math.hypot(group[i].r - meanR, group[i].c - meanC);
+          if (d < bestDist) {
+            bestDist = d;
+            center = group[i];
+          }
+        }
+
+        let maxRing = 0;
+        for (let i = 0; i < group.length; i++) {
+          const ring = Math.max(Math.abs(group[i].r - center.r), Math.abs(group[i].c - center.c));
+          if (ring > maxRing) maxRing = ring;
+        }
+
+        const rise = group.length === 1 ? 2 : Math.min(4, Math.max(2, maxRing + 1));
+        const topLvl = Math.min(numLevels, Math.max(rise, minLvl + rise));
+        for (let i = 0; i < group.length; i++) {
+          const t = group[i];
+          const ring = Math.max(Math.abs(t.r - center.r), Math.abs(t.c - center.c));
+          const stepLvl = Math.max(0, Math.min(numLevels, topLvl - ring));
+          levels[t.r][t.c] = stepLvl;
+          pyramidTileSet.add(t.key);
+        }
+
+        if (group.length === 1) {
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+              if (dr === 0 && dc === 0) continue;
+              const rr = center.r + dr;
+              const cc = center.c + dc;
+              if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
+              const nKey = `${rr},${cc}`;
+              if (occupiedMap.has(nKey) || pondTileSet.has(nKey) || streamTileSet.has(nKey) || pyramidTileSet.has(nKey)) continue;
+              const shoulderLvl = Math.max(0, topLvl - 1);
+              if (levels[rr][cc] < shoulderLvl) levels[rr][cc] = shoulderLvl;
+              pyramidTileSet.add(nKey);
             }
           }
         }
-        if (conflict || (!requireCleanRing && dryOrtho < 2)) continue;
-
-        pyramidCenters.push({ r: pr, c: pc });
-        const radius = topLvl - baseLvl >= 3 && N >= 8 ? 2 : 1;
-        for (let dr = -radius; dr <= radius; dr++) {
-          for (let dc = -radius; dc <= radius; dc++) {
-            const rr = pr + dr;
-            const cc = pc + dc;
-            if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
-            const key = `${rr},${cc}`;
-            if (pondTileSet.has(key) || streamTileSet.has(key)) continue;
-            const ring = Math.max(Math.abs(dr), Math.abs(dc));
-            const stepLvl = Math.max(levels[rr][cc], topLvl - ring);
-            levels[rr][cc] = Math.min(numLevels, stepLvl);
-            pyramidTileSet.add(key);
-          }
-        }
-      }
+      });
     }
 
     // Flatten each pond onto a shared natural terrace shelf (never on the highest peak)
@@ -2157,7 +2178,7 @@
 
   function getStaticGroveLayout(items, state) {
     const orderedItems = items.slice();
-    const layoutKey = `curved-outer-v1:${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
+    const layoutKey = `day-pyramid-v2:${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
     if (state && state.cachedLayout && state.cachedLayout.key === layoutKey) {
       return state.cachedLayout;
     }
@@ -2187,14 +2208,16 @@
     // Deterministic organic outer contour seed
     const islandSeed = 17 + (Math.min(60, Math.floor(orderedItems.length / 20)) * 7);
 
-    // Tight curved island sizing so All Time groves fill evenly without half-empty sprawl
+    // Balanced curved island sizing with meadow breathing room so plants and day pyramids never crowd
     const targetSlots = orderedItems.length <= 0
       ? 12
       : (orderedItems.length <= 16
-        ? Math.ceil(orderedItems.length * 1.25) + 2
+        ? Math.ceil(orderedItems.length * 1.65) + 4
         : (orderedItems.length <= 60
-          ? Math.ceil(orderedItems.length * 1.15) + 3
-          : Math.ceil(orderedItems.length * 1.07) + 4));
+          ? Math.ceil(orderedItems.length * 1.50) + 6
+          : (orderedItems.length <= 160
+            ? Math.ceil(orderedItems.length * 1.38) + 8
+            : Math.ceil(orderedItems.length * 1.32) + 10)));
 
     let N = Math.max(4, Math.ceil(Math.sqrt(targetSlots * 1.12)));
     let ponds = [];
@@ -2248,13 +2271,13 @@
       }
     }
 
-    const useGapForSmall = dayGroups.length > 1 && orderedItems.length <= 36;
+    const useGapForSmall = dayGroups.length > 1 && orderedItems.length <= 80;
     const occupiedMap = placeDayGroupsRadial(N, dayGroups, landSlots, useGapForSmall);
 
     // Original inner forest features (unchanged inner design!)
     const { streams, streamTileKeys, streamCellMap } = buildForestStreams(N, ponds, pondTileKeys);
     const { trailTileKeys, trailCellMap, trailHeadEdges } = buildForestTrails(N, ponds, pondTileKeys);
-    const steplandLevels = buildSteplandGrid(N, ponds, streams);
+    const steplandLevels = buildSteplandGrid(N, ponds, streams, occupiedMap);
 
     const layout = {
       key: layoutKey,
@@ -2523,7 +2546,8 @@
       if (occ) {
         const leftPct = ((centerPt.x / svgW) * 100).toFixed(4);
         const topPct = ((centerPt.y / svgH) * 100).toFixed(4);
-        const widthPct = ((PLANT_SVG_UNITS / svgW) * 100).toFixed(4);
+        const plantUnits = orderedItems.length <= 24 ? 62 : (orderedItems.length <= 80 ? 56 : 50);
+        const widthPct = ((plantUnits / svgW) * 100).toFixed(4);
         const zIdx = 10 + orderIdx * 2 + (isSelected ? 1 : 0);
         pinPositions.push({
           idx: occ.idx,
