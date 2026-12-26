@@ -22,18 +22,21 @@ function createMarigoldDefinition() {
 		return `<g transform="translate(${x} ${y}) rotate(${angle}) scale(${scale})">${parts}</g>`;
 	}
 	function flower(x, y, size, dry = false) {
-		// Only the overlapping petals define the silhouette: no disk or clipping boundary.
-		let petals = "";
-		for (let ring = 0; ring < 7; ring++) {
-			const count = 32 - ring * 3;
-			const radius = 17 - ring * 2.3;
+		// Overlapping layered petals with compact rounded coordinates keep the lush silhouette lightweight.
+		const fillRef = dry ? "dry" : "petal";
+		let petals = `<circle r="13.5" fill="url(#${fillRef})" opacity=".92"/>`;
+		for (let ring = 0; ring < 4; ring++) {
+			const count = 16 - ring * 3;
+			const radius = 15.5 - ring * 3.8;
 			for (let i = 0; i < count; i++) {
-				const angle = i * 360 / count + ring * 18 + Math.sin(i * 3.7) * 5;
-				const width = (2.2 - ring * .13) * (1 + Math.sin(i * 4.3 + ring) * .18);
-				const length = 5.1 - ring * .35 + Math.sin(i * 2.9) * 1.2;
-				const irregularRadius = radius + (Math.sin(i * 2.37 + ring * 1.9) * 1.35 + Math.sin(i * .83 + ring) * 1.1) * (1 - ring * .09);
-				const tip = 1.2 + (1 + Math.sin(i * 3.13 + ring)) * .8;
-				petals += `<g transform="rotate(${angle}) translate(0 ${-irregularRadius}) rotate(${Math.sin(i * 1.8 + ring) * 22})"><path d="M0 ${length} C${-width} ${length * .6} ${-width - .4} .6 ${-width} -.4 L${-width * 1.1} ${-tip * .7} L${-width * .82} ${-tip * 1.15} L${-width * .6} ${-tip * .65} Q${-width * .43} ${-tip * 1.4} ${-width * .25} ${-tip * 1.2} L${-width * .12} ${-tip * .55} L${width * .15} ${-tip * 1.35} L${width * .32} ${-tip * .9} L${width * .55} ${-tip * 1.18} L${width * .68} ${-tip * .6} L${width * .92} ${-tip} L${width} -.5 C${width + .3} 1 ${width * .65} ${length * .8} 0 ${length}Z" fill="url(#${dry ? "dry" : "petal"})"/><path d="M0 ${length * .85} Q-.6 1 .1 ${-tip * .65}" fill="none" stroke="${dry ? "#d0b986" : "#ffe57e"}" stroke-width=".22" opacity=".55"/></g>`;
+				const angle = (i * 360 / count + ring * 23 + Math.sin(i * 3.7) * 5).toFixed(1);
+				const w = (3.4 - ring * .32) * (1 + Math.sin(i * 4.3 + ring) * .16);
+				const l = 5.6 - ring * .6 + Math.sin(i * 2.9) * .9;
+				const r = (radius + (Math.sin(i * 2.37 + ring * 1.9) * 1.1 + Math.sin(i * .83 + ring) * .8) * (1 - ring * .12)).toFixed(1);
+				const tip = 1.4 + (1 + Math.sin(i * 3.13 + ring)) * .7;
+				const tilt = (Math.sin(i * 1.8 + ring) * 18).toFixed(1);
+				const f = n => n.toFixed(1);
+				petals += `<path transform="rotate(${angle}) translate(0 -${r}) rotate(${tilt})" d="M0 ${f(l)} C${f(-w)} ${f(l * .6)} ${f(-w - .3)} .5 ${f(-w)} -.4 L${f(-w * .85)} ${f(-tip * 1.1)} L${f(-w * .45)} ${f(-tip * .6)} Q${f(-w * .2)} ${f(-tip * 1.35)} 0 ${f(-tip * .85)} Q${f(w * .25)} ${f(-tip * 1.35)} ${f(w * .55)} ${f(-tip * .6)} L${f(w * .9)} ${f(-tip * 1.05)} L${f(w)} -.4 C${f(w + .3)} .9 ${f(w * .65)} ${f(l * .8)} 0 ${f(l)}Z" fill="url(#${fillRef})"/>`;
 			}
 		}
 		return `<g transform="translate(${x} ${y}) scale(${size})">${petals}</g>`;

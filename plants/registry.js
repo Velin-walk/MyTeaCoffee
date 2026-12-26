@@ -146,6 +146,7 @@
     'curcuma aromatica': 'curcuma-aromatica',
     'curcuma aromatica salisb.': 'curcuma-aromatica',
     'wild turmeric': 'curcuma-aromatica',
+    'wild turmeric (kasturi manjal)': 'curcuma-aromatica',
     'kasturi manjal': 'curcuma-aromatica',
     'कस्तुरी बेसार': 'curcuma-aromatica',
     'कस्तुरी मञ्जल': 'curcuma-aromatica',

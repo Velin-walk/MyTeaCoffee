@@ -279,6 +279,278 @@
   }
 
 
+  // Organic curved island contour in (u, v) space — rounded corners with undulating bays & lobes between edges
+  function organicIslandRadius(theta, seed) {
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+    const p = 2.65;
+    const squircle = Math.pow(Math.pow(Math.abs(c), p) + Math.pow(Math.abs(s), p), -1 / p);
+    const ph1 = seed * 0.17 + 0.55;
+    const ph2 = seed * 0.31 + 1.85;
+    const ph3 = seed * 0.43 + 3.2;
+    const wave =
+      1.0 +
+      0.072 * Math.sin(3 * theta + ph1) +
+      0.052 * Math.cos(4 * theta + ph2) +
+      0.036 * Math.sin(5 * theta + ph3) +
+      0.020 * Math.cos(7 * theta - ph1 * 0.7);
+    return squircle * wave;
+  }
+
+  function isPointInsideIsland(u, v, half, margin, seed) {
+    const theta = Math.atan2(v, u);
+    const maxR = organicIslandRadius(theta, seed) * half * margin;
+    return (u * u + v * v) <= maxR * maxR;
+  }
+
+  function buildIslandContourPoints(half, scale, seed, segments, centerX, centerY, cosA, sinA, pitch, yOffset) {
+    const pts = [];
+    const yOff = yOffset || 0;
+    for (let i = 0; i < segments; i++) {
+      const theta = (i / segments) * Math.PI * 2;
+      const r = organicIslandRadius(theta, seed) * half * scale;
+      const u = Math.cos(theta) * r;
+      const v = Math.sin(theta) * r;
+      const p = projectIso(u, v, centerX, centerY, cosA, sinA, pitch);
+      pts.push({ x: p.x, y: p.y + yOff, u, v, theta });
+    }
+    return pts;
+  }
+
+  function extractFrontRimArc(contourPts) {
+    const n = contourPts.length;
+    if (n < 4) return contourPts.slice();
+    let minIdx = 0;
+    let maxIdx = 0;
+    for (let i = 1; i < n; i++) {
+      if (contourPts[i].x < contourPts[minIdx].x) minIdx = i;
+      if (contourPts[i].x > contourPts[maxIdx].x) maxIdx = i;
+    }
+    const arcA = [];
+    for (let i = minIdx; ; i = (i + 1) % n) {
+      arcA.push(contourPts[i]);
+      if (i === maxIdx) break;
+    }
+    const arcB = [];
+    for (let i = minIdx; ; i = (i - 1 + n) % n) {
+      arcB.push(contourPts[i]);
+      if (i === maxIdx) break;
+    }
+    const avgY = (arr) => {
+      let s = 0;
+      for (let i = 0; i < arr.length; i++) s += arr[i].y;
+      return s / (arr.length || 1);
+    };
+    return avgY(arcA) >= avgY(arcB) ? arcA : arcB;
+  }
+
+  function buildOpenSmoothPath(pts) {
+    const n = pts.length;
+    if (n < 2) return '';
+    if (n === 2) return `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)},${pts[1].y.toFixed(1)}`;
+    let d = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+    for (let i = 1; i < n - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+      const my = (pts[i].y + pts[i + 1].y) * 0.5;
+      d += ` Q ${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)} ${mx.toFixed(1)},${my.toFixed(1)}`;
+    }
+    const last = pts[n - 1];
+    d += ` L ${last.x.toFixed(1)},${last.y.toFixed(1)}`;
+    return d;
+  }
+
+  function evalWallDepthAtT(baseDepth, t, seed) {
+    // Slightly fuller beneath the middle like a sculpted earthen bowl/slab
+    const belly = 0.88 + 0.19 * Math.sin(t * Math.PI);
+    const wave = 0.055 * Math.sin(t * Math.PI * 3 + seed * 0.23) + 0.03 * Math.cos(t * Math.PI * 5 - seed * 0.11);
+    return baseDepth * (belly + wave);
+  }
+
+  function buildCurvedWallPathAndPoints(frontPts, wallDepth, seed) {
+    const n = frontPts.length;
+    const bottomPts = [];
+    for (let i = 0; i < n; i++) {
+      const t = n > 1 ? i / (n - 1) : 0.5;
+      const wd = evalWallDepthAtT(wallDepth, t, seed);
+      bottomPts.push({ x: frontPts[i].x, y: frontPts[i].y + wd });
+    }
+    const topD = buildOpenSmoothPath(frontPts);
+    const botRev = bottomPts.slice().reverse();
+    let botD = ` L ${botRev[0].x.toFixed(1)},${botRev[0].y.toFixed(1)}`;
+    for (let i = 1; i < botRev.length - 1; i++) {
+      const mx = (botRev[i].x + botRev[i + 1].x) * 0.5;
+      const my = (botRev[i].y + botRev[i + 1].y) * 0.5;
+      botD += ` Q ${botRev[i].x.toFixed(1)},${botRev[i].y.toFixed(1)} ${mx.toFixed(1)},${my.toFixed(1)}`;
+    }
+    const endBot = botRev[botRev.length - 1];
+    botD += ` L ${endBot.x.toFixed(1)},${endBot.y.toFixed(1)} Z`;
+    return { wallPath: topD + botD, bottomPts };
+  }
+
+  function renderCurvedSoilDetails(frontPts, bottomPts, N, wallDepth, seedBase) {
+    const n = frontPts.length;
+    if (n < 4) return '';
+    const out = [];
+
+    // Subtle shaded vertical crease bands on inward-curving bays for sculpted 3D depth
+    let shadowD = '';
+    for (let i = 2; i < n - 2; i += 3) {
+      const prev = frontPts[i - 2];
+      const curr = frontPts[i];
+      const next = frontPts[i + 2];
+      const chordY = (prev.y + next.y) * 0.5;
+      const curveDip = curr.y - chordY;
+      // Positive curveDip = outward headland, negative = inward bay
+      if (curveDip < -0.55) {
+        const bx = curr.x;
+        const by = bottomPts[i].y;
+        const w = Math.max(4, (next.x - prev.x) * 0.42);
+        shadowD += `M${(bx - w).toFixed(1)},${curr.y.toFixed(1)} L${(bx + w).toFixed(1)},${curr.y.toFixed(1)} L${(bx + w).toFixed(1)},${by.toFixed(1)} L${(bx - w).toFixed(1)},${by.toFixed(1)} Z `;
+      }
+    }
+    if (shadowD) {
+      out.push(`<path d="${shadowD}" fill="rgba(20,10,4,0.16)"/>`);
+    }
+
+    // Layered earthen sediment strata curving along the sculpted rim
+    const strataSpecs = [
+      { frac: 0.24, w: 3.2, c: 'rgba(28,15,6,0.28)' },
+      { frac: 0.48, w: 2.0, c: 'rgba(196,150,98,0.22)' },
+      { frac: 0.72, w: 3.5, c: 'rgba(22,11,4,0.32)' },
+      { frac: 0.88, w: 2.4, c: 'rgba(16,8,2,0.26)' }
+    ];
+    strataSpecs.forEach((b, bi) => {
+      let d = '';
+      for (let i = 0; i < n; i += 2) {
+        const pTop = frontPts[i];
+        const pBot = bottomPts[i];
+        const wob = (seededRand(seedBase + bi * 53 + i * 11) - 0.5) * 3.4;
+        const y = pTop.y + (pBot.y - pTop.y) * b.frac + wob;
+        d += `${i === 0 ? 'M' : ' L'}${pTop.x.toFixed(1)},${y.toFixed(1)}`;
+      }
+      out.push(`<path d="${d}" stroke="${b.c}" stroke-width="${b.w}" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`);
+    });
+
+    // Embedded cobbles/pebbles merged cleanly by count cap so large groves stay light
+    const stoneCount = N >= 12 ? Math.min(28, N + 10) : Math.max(12, Math.min(26, N * 2.8));
+    let sDark = '', sMid = '', sHi = '';
+    for (let i = 0; i < stoneCount; i++) {
+      const t = 0.04 + seededRand(seedBase + i * 41) * 0.92;
+      const idx = Math.min(n - 1, Math.floor(t * (n - 1)));
+      const pTop = frontPts[idx];
+      const pBot = bottomPts[idx];
+      const depthFrac = 0.18 + seededRand(seedBase + i * 73 + 9) * 0.66;
+      const cx = pTop.x;
+      const cy = pTop.y + (pBot.y - pTop.y) * depthFrac;
+      const big = seededRand(seedBase + i * 31) > 0.78;
+      const rx = (big ? 5.8 : 2.6) + seededRand(seedBase + i * 19) * (big ? 3.5 : 2.8);
+      const ry = rx * (0.48 + seededRand(seedBase + i * 23) * 0.24);
+      const ell = (x, y, a, b) =>
+        `M${(x - a).toFixed(1)},${y.toFixed(1)} a${a.toFixed(1)},${b.toFixed(1)} 0 1,0 ${(a * 2).toFixed(1)},0 a${a.toFixed(1)},${b.toFixed(1)} 0 1,0 ${(-a * 2).toFixed(1)},0 `;
+      sDark += ell(cx, cy + ry * 0.35, rx * 1.05, ry);
+      if (i % 2 === 0) sMid += ell(cx, cy, rx, ry * 0.92);
+      else sHi += ell(cx - rx * 0.12, cy - ry * 0.2, rx * 0.78, ry * 0.68);
+    }
+    out.push(`<path d="${sDark}" fill="rgba(18,9,3,0.34)"/>`);
+    if (sMid) out.push(`<path d="${sMid}" fill="#746e66" opacity="0.82"/>`);
+    if (sHi) out.push(`<path d="${sHi}" fill="#9a7250" opacity="0.72"/>`);
+
+    // Delicate dangling root tendrils merged into a single path
+    const rootCount = Math.min(20, Math.max(6, Math.round(N * 1.1)));
+    let rootsD = '';
+    for (let i = 0; i < rootCount; i++) {
+      const t = 0.06 + seededRand(seedBase + i * 97) * 0.88;
+      const idx = Math.min(n - 1, Math.floor(t * (n - 1)));
+      const pTop = frontPts[idx];
+      const pBot = bottomPts[idx];
+      const availH = pBot.y - pTop.y;
+      const len = availH * (0.28 + seededRand(seedBase + i * 61) * 0.48);
+      const sway = (seededRand(seedBase + i * 43) - 0.5) * 9;
+      const x0 = pTop.x;
+      const y0 = pTop.y + 4;
+      rootsD += `M${x0.toFixed(1)},${y0.toFixed(1)} C${(x0 + sway).toFixed(1)},${(y0 + len * 0.38).toFixed(1)} ${(x0 - sway * 0.6).toFixed(1)},${(y0 + len * 0.72).toFixed(1)} ${(x0 + sway * 0.35).toFixed(1)},${(y0 + len).toFixed(1)} `;
+    }
+    out.push(`<path d="${rootsD}" stroke="#3e2514" stroke-width="1.05" fill="none" stroke-linecap="round" opacity="0.82"/>`);
+
+    // Soft ambient occlusion band right beneath the mossy turf lip
+    const aoD = buildOpenSmoothPath(frontPts.map((p) => ({ x: p.x, y: p.y + 3.5 })));
+    out.push(`<path d="${aoD}" stroke="rgba(16,8,2,0.5)" stroke-width="8" fill="none" stroke-linecap="round"/>`);
+
+    // Dark grounded soil base fade
+    const botEdgeD = buildOpenSmoothPath(bottomPts);
+    out.push(`<path d="${botEdgeD}" stroke="rgba(16,8,2,0.45)" stroke-width="5" fill="none" stroke-linecap="round"/>`);
+    return out.join('');
+  }
+
+  function renderCurvedTurfEdge(frontPts, N, seedBase) {
+    const n = frontPts.length;
+    if (n < 3) return '';
+    // Build smooth undulating mossy turf overhang following every curve & bay of the slab
+    let lipTop = `M ${frontPts[0].x.toFixed(1)},${(frontPts[0].y - 1.5).toFixed(1)}`;
+    for (let i = 1; i < n - 1; i++) {
+      const mx = (frontPts[i].x + frontPts[i + 1].x) * 0.5;
+      const my = (frontPts[i].y + frontPts[i + 1].y) * 0.5 - 1.5;
+      lipTop += ` Q ${frontPts[i].x.toFixed(1)},${(frontPts[i].y - 1.5).toFixed(1)} ${mx.toFixed(1)},${my.toFixed(1)}`;
+    }
+    lipTop += ` L ${frontPts[n - 1].x.toFixed(1)},${(frontPts[n - 1].y - 1.5).toFixed(1)}`;
+
+    let lipBot = '';
+    for (let i = n - 1; i >= 1; i--) {
+      const p0 = frontPts[i];
+      const p1 = frontPts[i - 1];
+      const drop = 5.5 + seededRand(seedBase + i * 29) * 6.5;
+      const mx = (p0.x + p1.x) * 0.5;
+      const my = (p0.y + p1.y) * 0.5 + drop;
+      const ex = p1.x;
+      const ey = p1.y + (i === 1 ? 1.0 : 2.8 + seededRand(seedBase + i * 17) * 2.2);
+      lipBot += ` Q ${mx.toFixed(1)},${my.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
+    }
+    const lipPath = `${lipTop}${lipBot} Z`;
+
+    // Merged drooping grass blades + crest blades along the curved arc
+    const bladeStride = N >= 12 ? 1.5 : 1;
+    let bDark = '', bFill = '', bLite = '', cFill = '', cLite = '';
+    let idxCounter = 0;
+    for (let i = 0; i < n - 1; i += bladeStride) {
+      const fi = Math.min(n - 2, Math.floor(i));
+      const frac = i - fi;
+      const p0 = frontPts[fi];
+      const p1 = frontPts[fi + 1];
+      const x = p0.x + (p1.x - p0.x) * frac;
+      const y = p0.y + (p1.y - p0.y) * frac + 2.6;
+      const subCount = N >= 12 ? 1 : 2;
+      for (let s = 0; s < subCount; s++) {
+        const subT = s === 0 ? 0.25 : 0.72;
+        const bx = p0.x + (p1.x - p0.x) * Math.min(0.95, frac + subT * 0.6);
+        const by = p0.y + (p1.y - p0.y) * Math.min(0.95, frac + subT * 0.6) + 2.8;
+        const len = 4.2 + seededRand(seedBase + idxCounter * 13) * 7.2;
+        const lean = (seededRand(seedBase + idxCounter * 19) - 0.5) * 4.2;
+        const seg = `M${(bx - 1.1).toFixed(1)},${by.toFixed(1)} Q${(bx + lean * 0.3).toFixed(1)},${(by + len * 0.58).toFixed(1)} ${(bx + lean).toFixed(1)},${(by + len).toFixed(1)} Q${(bx + 0.5).toFixed(1)},${(by + len * 0.5).toFixed(1)} ${(bx + 1.1).toFixed(1)},${by.toFixed(1)} Z`;
+        if (idxCounter % 3 === 0) bDark += seg;
+        else if (idxCounter % 3 === 1) bFill += seg;
+        else bLite += seg;
+        idxCounter++;
+      }
+      if (fi % 2 === 0) {
+        const h = 2.6 + seededRand(seedBase + i * 31) * 3.4;
+        const lean = (seededRand(seedBase + i * 37) - 0.5) * 3.0;
+        const cSeg = `M${(x - 0.9).toFixed(1)},${(y - 2.6).toFixed(1)} L${(x + lean).toFixed(1)},${(y - 2.6 - h).toFixed(1)} L${(x + 0.9).toFixed(1)},${(y - 2.6).toFixed(1)} Z`;
+        if (fi % 4 === 0) cLite += cSeg; else cFill += cSeg;
+      }
+    }
+
+    const shadowArc = buildOpenSmoothPath(frontPts.map((p) => ({ x: p.x, y: p.y + 6.5 })));
+    return (
+      `<path d="${shadowArc}" fill="none" stroke="rgba(22,12,4,0.34)" stroke-width="5" stroke-linecap="round"/>` +
+      `<path d="${lipPath}" fill="url(#isoCurvedTurfGrad)"/>` +
+      (bDark ? `<path d="${bDark}" fill="#4d821c"/>` : '') +
+      (bFill ? `<path d="${bFill}" fill="#76b430"/>` : '') +
+      (bLite ? `<path d="${bLite}" fill="#9cd64c"/>` : '') +
+      (cFill ? `<path d="${cFill}" fill="#7ab834"/>` : '') +
+      (cLite ? `<path d="${cLite}" fill="#a6e056"/>` : '')
+    );
+  }
+
   function renderSoilStones(p0, p1, isShaded, gridSize, wallDepth, seedBase) {
     const dx = p1.x - p0.x;
     const dy = p1.y - p0.y;
@@ -304,7 +576,7 @@
     });
 
     // Embedded stones with lit top faces and contact shadows
-    const numStones = Math.max(10, Math.min(34, gridSize * 3.5));
+    const numStones = gridSize >= 10 ? Math.min(20, gridSize + 4) : Math.max(10, Math.min(34, gridSize * 3.5));
     for (let i = 0; i < numStones; i++) {
       const t = 0.04 + seededRand(i * 41 + seedBase) * 0.92;
       const depth = 0.2 + seededRand(i * 73 + seedBase + 13) * 0.68;
@@ -327,8 +599,8 @@
       );
     }
 
-    // Fine grit specks
-    const specks = Math.min(70, gridSize * 8);
+    // Fine grit specks (capped on large groves where walls are zoomed out)
+    const specks = gridSize >= 10 ? 18 : Math.min(48, gridSize * 6);
     for (let i = 0; i < specks; i++) {
       const t = seededRand(seedBase * 3 + i * 17);
       const depth = 0.12 + seededRand(seedBase * 5 + i * 29) * 0.85;
@@ -380,29 +652,42 @@
     const dark = isShaded ? '#4a7a1c' : '#6aa42c';
     const lite = isShaded ? '#7fb535' : '#a6dc55';
 
-    // Drooping grass blades hanging over the edge
-    let blades = '';
-    const count = Math.round(Math.hypot(dx, dy) / 3.2);
+    // Drooping grass blades hanging over the edge (merged by shade to reduce SVG DOM nodes)
+    const edgeLen = Math.hypot(dx, dy);
+    const bladeStep = gridSize >= 10 ? 7.5 : 3.6;
+    const count = Math.round(edgeLen / bladeStep);
+    let bDark = '', bFill = '', bLite = '';
     for (let i = 0; i < count; i++) {
       const t = (i + seededRand(seedBase + i * 7)) / count;
       const x = pStart.x + dx * t;
       const y = pStart.y + dy * t + 3;
       const len = 4 + seededRand(seedBase + i * 13) * 7;
       const lean = (seededRand(seedBase + i * 19) - 0.5) * 4;
-      const col = i % 3 === 0 ? dark : i % 3 === 1 ? fill : lite;
-      blades += `<path d="M${(x - 1).toFixed(1)},${y.toFixed(1)} Q${(x + lean * 0.3).toFixed(1)},${(y + len * 0.6).toFixed(1)} ${(x + lean).toFixed(1)},${(y + len).toFixed(1)} Q${(x + 0.4).toFixed(1)},${(y + len * 0.5).toFixed(1)} ${(x + 1).toFixed(1)},${y.toFixed(1)} Z" fill="${col}"/>`;
+      const seg = `M${(x - 1).toFixed(1)},${y.toFixed(1)} Q${(x + lean * 0.3).toFixed(1)},${(y + len * 0.6).toFixed(1)} ${(x + lean).toFixed(1)},${(y + len).toFixed(1)} Q${(x + 0.4).toFixed(1)},${(y + len * 0.5).toFixed(1)} ${(x + 1).toFixed(1)},${y.toFixed(1)} Z`;
+      if (i % 3 === 0) bDark += seg;
+      else if (i % 3 === 1) bFill += seg;
+      else bLite += seg;
     }
-    // Upright blades along the top crest
-    let crest = '';
-    const cCount = Math.round(Math.hypot(dx, dy) / 4.5);
+    const blades =
+      (bDark ? `<path d="${bDark}" fill="${dark}"/>` : '') +
+      (bFill ? `<path d="${bFill}" fill="${fill}"/>` : '') +
+      (bLite ? `<path d="${bLite}" fill="${lite}"/>` : '');
+    // Upright blades along the top crest (merged by shade)
+    const crestStep = gridSize >= 10 ? 9.5 : 4.8;
+    const cCount = Math.round(edgeLen / crestStep);
+    let cFill = '', cLite = '';
     for (let i = 0; i < cCount; i++) {
       const t = (i + seededRand(seedBase + i * 23)) / cCount;
       const x = pStart.x + dx * t;
       const y = pStart.y + dy * t;
       const h = 2.5 + seededRand(seedBase + i * 31) * 3.5;
       const lean = (seededRand(seedBase + i * 37) - 0.5) * 3;
-      crest += `<path d="M${(x - 0.8).toFixed(1)},${y.toFixed(1)} L${(x + lean).toFixed(1)},${(y - h).toFixed(1)} L${(x + 0.8).toFixed(1)},${y.toFixed(1)} Z" fill="${i % 2 ? lite : fill}"/>`;
+      const seg = `M${(x - 0.8).toFixed(1)},${y.toFixed(1)} L${(x + lean).toFixed(1)},${(y - h).toFixed(1)} L${(x + 0.8).toFixed(1)},${y.toFixed(1)} Z`;
+      if (i % 2) cLite += seg; else cFill += seg;
     }
+    const crest =
+      (cFill ? `<path d="${cFill}" fill="${fill}"/>` : '') +
+      (cLite ? `<path d="${cLite}" fill="${lite}"/>` : '');
     return `
       <path d="${shadowD}" fill="none" stroke="rgba(26,14,6,0.4)" stroke-width="3.5" transform="translate(0, 2.5)"/>
       <path d="${d}" fill="${fill}"/>
@@ -1562,32 +1847,38 @@
 
   // Per-tile grass texture: soft colour patches, short blade strokes and sun-facing sheen,
   // so the checkerboard reads as a natural meadow rather than flat tiles.
-  function renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level) {
+  function renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level, strokeBuf) {
     const seed = r * 211 + c * 157 + N * 13;
     const pt = (u, v) => {
       const p = projectIso(u0 + u, v0 + v, centerX, centerY, cosA, sinA, pitch);
       return { x: p.x, y: p.y - elevPx };
     };
     let out = '';
-    // Mottled light/dark patches
-    for (let i = 0; i < 3; i++) {
-      const p = pt(0.2 + seededRand(seed + i * 5) * 0.6, 0.2 + seededRand(seed + i * 9) * 0.6);
-      const dark = seededRand(seed + i * 17) > 0.5;
-      const rx = 6 + seededRand(seed + i * 3) * 9;
-      out += `<ellipse cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${(rx * pitch).toFixed(1)}" fill="${dark ? 'rgba(46,92,14,0.16)' : 'rgba(230,255,170,0.14)'}"/>`;
+    // On larger groves (N >= 10), keep only the terrace elevation sheen to avoid thousands of tiny micro-nodes
+    if (N < 10) {
+      for (let i = 0; i < 3; i++) {
+        const p = pt(0.2 + seededRand(seed + i * 5) * 0.6, 0.2 + seededRand(seed + i * 9) * 0.6);
+        const dark = seededRand(seed + i * 17) > 0.5;
+        const rx = 6 + seededRand(seed + i * 3) * 9;
+        out += `<ellipse cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${(rx * pitch).toFixed(1)}" fill="${dark ? 'rgba(46,92,14,0.16)' : 'rgba(230,255,170,0.14)'}"/>`;
+      }
+      const strokes = 9;
+      let d1 = '', d2 = '';
+      for (let i = 0; i < strokes; i++) {
+        const p = pt(0.1 + seededRand(seed + i * 31) * 0.8, 0.1 + seededRand(seed + i * 37) * 0.8);
+        const h = 2 + seededRand(seed + i * 41) * 2.6;
+        const lean = (seededRand(seed + i * 43) - 0.5) * 2.4;
+        const seg = `M${p.x.toFixed(1)},${p.y.toFixed(1)} l${lean.toFixed(1)},${(-h).toFixed(1)}`;
+        if (i % 2) d1 += seg; else d2 += seg;
+      }
+      if (strokeBuf) {
+        strokeBuf.d1 += d1;
+        strokeBuf.d2 += d2;
+      } else {
+        out += `<path d="${d1}" stroke="rgba(52,100,16,0.55)" stroke-width="0.9" stroke-linecap="round" fill="none"/>`;
+        out += `<path d="${d2}" stroke="rgba(220,250,150,0.5)" stroke-width="0.8" stroke-linecap="round" fill="none"/>`;
+      }
     }
-    // Short grass strokes
-    const strokes = 9;
-    let d1 = '', d2 = '';
-    for (let i = 0; i < strokes; i++) {
-      const p = pt(0.1 + seededRand(seed + i * 31) * 0.8, 0.1 + seededRand(seed + i * 37) * 0.8);
-      const h = 2 + seededRand(seed + i * 41) * 2.6;
-      const lean = (seededRand(seed + i * 43) - 0.5) * 2.4;
-      const seg = `M${p.x.toFixed(1)},${p.y.toFixed(1)} l${lean.toFixed(1)},${(-h).toFixed(1)}`;
-      if (i % 2) d1 += seg; else d2 += seg;
-    }
-    out += `<path d="${d1}" stroke="rgba(52,100,16,0.55)" stroke-width="0.9" stroke-linecap="round" fill="none"/>`;
-    out += `<path d="${d2}" stroke="rgba(220,250,150,0.5)" stroke-width="0.8" stroke-linecap="round" fill="none"/>`;
     // Higher terraces catch a touch more sun
     if (level > 0) {
       const a = pt(0, 0), b = pt(1, 0), cc = pt(1, 1), dd = pt(0, 1);
@@ -1596,6 +1887,282 @@
     return out;
   }
 
+
+  function buildOrganicStreamSpec(half, islandSeed, N) {
+    // Graceful S-curving forest brook flowing from upper-left ridge through mid-island pond to the front-right rim
+    const ph = seededRand(islandSeed + 31) * 0.4 - 0.2;
+    const ctrlPts = [
+      { u: -half * 0.72, v: -half * (0.40 + ph * 0.3) },
+      { u: -half * 0.28, v: -half * (0.04 - ph * 0.2) },
+      { u: half * 0.10, v: half * (0.20 + ph * 0.2) },
+      { u: half * 0.42, v: half * (0.36 - ph * 0.15) },
+      { u: half * 0.68, v: half * (0.64 + ph * 0.08) }
+    ];
+    // Find exact point where the exit ray meets the curved island edge for the cliff waterfall
+    const exitVec = ctrlPts[ctrlPts.length - 1];
+    const exitTheta = Math.atan2(exitVec.v, exitVec.u);
+    const exitR = organicIslandRadius(exitTheta, islandSeed) * half;
+    ctrlPts[ctrlPts.length - 1] = {
+      u: Math.cos(exitTheta) * exitR * 1.002,
+      v: Math.sin(exitTheta) * exitR * 1.002
+    };
+
+    // Sample smooth Catmull-Rom curve along the brook
+    const samples = [];
+    const segSteps = 10;
+    for (let i = 0; i < ctrlPts.length - 1; i++) {
+      const p0 = ctrlPts[Math.max(0, i - 1)];
+      const p1 = ctrlPts[i];
+      const p2 = ctrlPts[i + 1];
+      const p3 = ctrlPts[Math.min(ctrlPts.length - 1, i + 2)];
+      for (let s = 0; s < segSteps; s++) {
+        const t = s / segSteps;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        const u = 0.5 * ((2 * p1.u) + (-p0.u + p2.u) * t + (2 * p0.u - 5 * p1.u + 4 * p2.u - p3.u) * t2 + (-p0.u + 3 * p1.u - 3 * p2.u + p3.u) * t3);
+        const v = 0.5 * ((2 * p1.v) + (-p0.v + p2.v) * t + (2 * p0.v - 5 * p1.v + 4 * p2.v - p3.v) * t2 + (-p0.v + 3 * p1.v - 3 * p2.v + p3.v) * t3);
+        samples.push({ u, v, t: (i + t) / (ctrlPts.length - 1) });
+      }
+    }
+    const last = ctrlPts[ctrlPts.length - 1];
+    samples.push({ u: last.u, v: last.v, t: 1 });
+
+    // Organic pond nestled mid-brook (only add if grid isn't super tiny)
+    const pondCenter = samples[Math.floor(samples.length * 0.44)];
+    const pondRx = N <= 5 ? 0.52 : (N <= 8 ? 0.68 : 0.78);
+    const pondRy = N <= 5 ? 0.44 : (N <= 8 ? 0.54 : 0.62);
+
+    // Optional smaller upper-right feeder pool on larger groves
+    const ponds = [{
+      cu: pondCenter.u,
+      cv: pondCenter.v,
+      ru: pondRx,
+      rv: pondRy,
+      seed: islandSeed + 401,
+      hasKoi: N >= 5
+    }];
+    if (N >= 11) {
+      ponds.push({
+        cu: half * 0.34,
+        cv: -half * 0.34,
+        ru: 0.62,
+        rv: 0.52,
+        seed: islandSeed + 709,
+        hasKoi: true
+      });
+    }
+
+    const hwBase = N <= 6 ? 0.14 : (N <= 10 ? 0.16 : 0.18);
+    return { samples, ponds, hwBase, exitTheta, exitPoint: last };
+  }
+
+  function isCellNearWater(u, v, streamSpec, padExtra) {
+    const pad = padExtra || 0;
+    for (let i = 0; i < streamSpec.ponds.length; i++) {
+      const p = streamSpec.ponds[i];
+      const du = (u - p.cu) / (p.ru + 0.36 + pad);
+      const dv = (v - p.cv) / (p.rv + 0.36 + pad);
+      if (du * du + dv * dv <= 1.0) return true;
+    }
+    const rThreshSq = Math.pow(streamSpec.hwBase + 0.30 + pad, 2);
+    const samples = streamSpec.samples;
+    for (let i = 0; i < samples.length; i += 2) {
+      const du = u - samples[i].u;
+      const dv = v - samples[i].v;
+      if (du * du + dv * dv <= rThreshSq) return true;
+    }
+    return false;
+  }
+
+  function renderOrganicStreamAndPonds(streamSpec, centerX, centerY, cosA, sinA, pitch, uid, frontPts, bottomPts, wallDepth) {
+    const { samples, ponds, hwBase } = streamSpec;
+    const proj = (u, v, yOff) => {
+      const pt = projectIso(u, v, centerX, centerY, cosA, sinA, pitch);
+      return { x: pt.x, y: pt.y + (yOff || 0) };
+    };
+
+    const clipDefs = [];
+    const waterMarkup = [];
+    const samplesLen = samples.length;
+    const normals = [];
+    for (let i = 0; i < samplesLen; i++) {
+      const prev = samples[Math.max(0, i - 1)];
+      const next = samples[Math.min(samplesLen - 1, i + 1)];
+      const tu = next.u - prev.u;
+      const tv = next.v - prev.v;
+      const len = Math.hypot(tu, tv) || 1;
+      normals.push({ pu: -tv / len, pv: tu / len });
+    }
+
+    const buildRibbon = (scale, yOff) => {
+      const left = [];
+      const right = [];
+      for (let i = 0; i < samplesLen; i++) {
+        const s = samples[i];
+        const n = normals[i];
+        const taper = s.t < 0.12 ? (0.48 + (s.t / 0.12) * 0.52) : (s.t > 0.85 ? (1 + ((s.t - 0.85) / 0.15) * 0.25) : 1);
+        const w = hwBase * taper * scale;
+        left.push(proj(s.u + n.pu * w, s.v + n.pv * w, yOff));
+        right.push(proj(s.u - n.pu * w, s.v - n.pv * w, yOff));
+      }
+      const lStr = left.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const rStr = right.reverse().map((p) => `L ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      return `${lStr} ${rStr} Z`;
+    };
+
+    // Spring source mossy rocks at head of brook
+    const srcPt = proj(samples[0].u, samples[0].v, 0);
+    const haloD = buildRibbon(1.52, 0);
+    const bankD = buildRibbon(1.22, 0);
+    const streamD = buildRibbon(1.0, 1.4);
+    const shallowD = buildRibbon(0.46, 1.2);
+    const flowLine = samples.map((s, idx) => {
+      const p = proj(s.u, s.v, 1.3);
+      return `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+    }).join(' ');
+
+    waterMarkup.push(
+      `<path d="${haloD}" fill="#7db838" opacity="0.48"/>` +
+      `<path d="${bankD}" fill="#6e5034"/>` +
+      `<path d="${streamD}" fill="url(#isoPondWaterGrad)"/>` +
+      `<path d="${shallowD}" fill="url(#isoPondShallowGrad)" opacity="0.46"/>` +
+      `<path class="iso-stream-flow" d="${flowLine}" fill="none" stroke="#e0f7fa" stroke-width="1.15" stroke-linecap="round" stroke-dasharray="5 7"/>` +
+      `<g transform="translate(${(srcPt.x - 2).toFixed(1)}, ${(srcPt.y - 1).toFixed(1)})">${renderBoulderCluster(1, 0.56, 777)}</g>`
+    );
+
+    // Bank pebbles scattered tastefully along the meandering brook
+    let pebbleD = '';
+    for (let i = 4; i < samplesLen - 3; i += 6) {
+      const s = samples[i];
+      const n = normals[i];
+      const side = (i % 12 === 4) ? 1 : -1;
+      const p = proj(s.u + n.pu * hwBase * 1.45 * side, s.v + n.pv * hwBase * 1.45 * side, 0.5);
+      const rx = 2.6 + seededRand(i * 19 + 5) * 2.0;
+      const ry = rx * 0.55;
+      pebbleD += `M${(p.x - rx).toFixed(1)},${p.y.toFixed(1)} a${rx.toFixed(1)},${ry.toFixed(1)} 0 1,0 ${(rx * 2).toFixed(1)},0 a${rx.toFixed(1)},${ry.toFixed(1)} 0 1,0 ${(-rx * 2).toFixed(1)},0 `;
+    }
+    if (pebbleD) {
+      waterMarkup.push(`<path d="${pebbleD}" fill="#9e9a92" opacity="0.88"/>`);
+    }
+
+    // Organic ponds with lily pads, koi glint, and gentle ripples
+    ponds.forEach((pond, pIdx) => {
+      const numPts = 20;
+      const p1 = seededRand(pond.seed + 1) * Math.PI * 2;
+      const p2 = seededRand(pond.seed + 2) * Math.PI * 2;
+      const rad = [];
+      for (let i = 0; i < numPts; i++) {
+        const th = (i / numPts) * Math.PI * 2;
+        const wob = 1 + 0.08 * Math.cos(2 * th + p1) + 0.055 * Math.sin(3 * th + p2);
+        rad.push({ du: Math.cos(th) * pond.ru * wob, dv: Math.sin(th) * pond.rv * wob });
+      }
+      const makePondPath = (sc, yOff) => buildSmoothClosedPath(rad.map((r) => proj(pond.cu + r.du * sc, pond.cv + r.dv * sc, yOff)));
+      const clipId = `pond-clip-${uid}-p${pIdx}`;
+      const shoreD = makePondPath(1.0, 0);
+      const waterDrop = 2.4;
+      clipDefs.push(`<clipPath id="${clipId}"><path d="${shoreD}"/></clipPath>`);
+
+      let koi = '';
+      if (pond.hasKoi) {
+        const kp = proj(pond.cu + 0.14, pond.cv - 0.06, waterDrop + 0.8);
+        const kt = proj(pond.cu - 0.10, pond.cv + 0.08, waterDrop + 0.9);
+        koi = `<path d="M${kp.x.toFixed(1)},${kp.y.toFixed(1)} Q${((kp.x + kt.x) * 0.5).toFixed(1)},${((kp.y + kt.y) * 0.5 - 2).toFixed(1)} ${kt.x.toFixed(1)},${kt.y.toFixed(1)}" stroke="#fb8c00" stroke-width="2.6" stroke-linecap="round" fill="none" opacity="0.72"/><circle cx="${kp.x.toFixed(1)}" cy="${kp.y.toFixed(1)}" r="1.4" fill="#ffb74d"/>`;
+      }
+      const padPt = proj(pond.cu - pond.ru * 0.34, pond.cv + pond.rv * 0.18, waterDrop - 0.2);
+      const pad2Pt = proj(pond.cu + pond.ru * 0.26, pond.cv + pond.rv * 0.28, waterDrop - 0.2);
+      const ripPt = proj(pond.cu - pond.ru * 0.08, pond.cv - pond.rv * 0.18, waterDrop - 0.1);
+
+      waterMarkup.push(
+        `<g class="iso-pond">` +
+        `<path d="${makePondPath(1.12, 0)}" fill="#7db838" opacity="0.5"/>` +
+        `<path d="${shoreD}" fill="#6e5034"/>` +
+        `<g clip-path="url(#${clipId})">` +
+        `<path d="${makePondPath(0.98, waterDrop)}" fill="url(#isoPondWaterGrad)"/>` +
+        `<path d="${makePondPath(0.72, waterDrop)}" fill="url(#isoPondShallowGrad)" opacity="0.46"/>` +
+        koi +
+        `<path class="iso-pond-ripple" d="M${(ripPt.x - 8).toFixed(1)},${ripPt.y.toFixed(1)} Q${ripPt.x.toFixed(1)},${(ripPt.y - 3).toFixed(1)} ${(ripPt.x + 8).toFixed(1)},${ripPt.y.toFixed(1)}" fill="none" stroke="#e0f7fa" stroke-width="1.1" stroke-linecap="round"/>` +
+        `<ellipse cx="${padPt.x.toFixed(1)}" cy="${padPt.y.toFixed(1)}" rx="5.2" ry="2.8" fill="#388e3c" stroke="#66bb6a" stroke-width="0.6"/>` +
+        `<circle cx="${(padPt.x + 0.5).toFixed(1)}" cy="${(padPt.y - 1.2).toFixed(1)}" r="1.9" fill="#f48fb1"/>` +
+        `<ellipse cx="${pad2Pt.x.toFixed(1)}" cy="${pad2Pt.y.toFixed(1)}" rx="3.8" ry="2.1" fill="#2e7d32" stroke="#66bb6a" stroke-width="0.5"/>` +
+        `<path d="${shoreD}" fill="none" stroke="rgba(26,14,6,0.28)" stroke-width="2"/>` +
+        `</g></g>`
+      );
+    });
+
+    // Waterfall cascading down the curved earthen slab wall where the brook meets the front edge
+    let waterfallMarkup = '';
+    const exitScreen = proj(streamSpec.exitPoint.u, streamSpec.exitPoint.v, 0);
+    let bestFrontIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < frontPts.length; i++) {
+      const d = Math.hypot(frontPts[i].x - exitScreen.x, frontPts[i].y - exitScreen.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestFrontIdx = i;
+      }
+    }
+    if (bestFrontIdx >= 0 && bestDist < 55) {
+      const top = frontPts[bestFrontIdx];
+      const bot = bottomPts[bestFrontIdx];
+      const wfW = Math.max(5.5, hwBase * SCALE_X * 0.9);
+      const dropH = (bot.y - top.y) + 8;
+      waterfallMarkup = `
+        <g class="iso-stream-waterfall" pointer-events="none">
+          <path d="M${(top.x - wfW).toFixed(1)},${(top.y - 1).toFixed(1)} L${(top.x + wfW).toFixed(1)},${(top.y - 1).toFixed(1)} L${(top.x + wfW * 1.18).toFixed(1)},${(top.y + dropH).toFixed(1)} L${(top.x - wfW * 1.18).toFixed(1)},${(top.y + dropH).toFixed(1)} Z" fill="url(#isoPondWaterGrad)" opacity="0.92"/>
+          <path d="M${(top.x - wfW * 0.35).toFixed(1)},${top.y.toFixed(1)} L${(top.x - wfW * 0.42).toFixed(1)},${(top.y + dropH - 2).toFixed(1)} M${(top.x + wfW * 0.3).toFixed(1)},${(top.y + 1).toFixed(1)} L${(top.x + wfW * 0.34).toFixed(1)},${(top.y + dropH - 1).toFixed(1)}" stroke="#e0f7fa" stroke-width="1.2" stroke-linecap="round" opacity="0.72"/>
+          <ellipse cx="${top.x.toFixed(1)}" cy="${(top.y + 1).toFixed(1)}" rx="${(wfW * 1.25).toFixed(1)}" ry="2.2" fill="#e0f7fa" opacity="0.82"/>
+          <ellipse cx="${top.x.toFixed(1)}" cy="${(top.y + dropH).toFixed(1)}" rx="${(wfW * 2.1).toFixed(1)}" ry="4.4" fill="#d9f4fa" opacity="0.46"/>
+          <ellipse cx="${top.x.toFixed(1)}" cy="${(top.y + dropH - 1).toFixed(1)}" rx="${(wfW * 1.25).toFixed(1)}" ry="2.4" fill="#ffffff" opacity="0.62"/>
+        </g>
+      `;
+    }
+
+    return {
+      clipDefs: clipDefs.join(''),
+      waterMarkup: waterMarkup.join(''),
+      waterfallMarkup
+    };
+  }
+
+  function buildSmoothIslandMeadowContours(half, islandSeed, centerX, centerY, cosA, sinA, pitch, N) {
+    // 3 soft mossy elevation contour mounds inside the curved slab (replaces noisy checkerboard & jagged risers)
+    const layers = [
+      { scale: 0.88, offU: -0.05 * half, offV: -0.06 * half, fill: 'rgba(176, 224, 92, 0.24)', stroke: 'rgba(220, 250, 155, 0.24)' },
+      { scale: 0.68, offU: -0.10 * half, offV: -0.10 * half, fill: 'rgba(186, 232, 102, 0.26)', stroke: 'rgba(232, 255, 175, 0.22)' },
+      { scale: 0.44, offU: -0.14 * half, offV: -0.12 * half, fill: 'rgba(202, 240, 120, 0.22)', stroke: 'rgba(240, 255, 190, 0.20)' }
+    ];
+    const parts = [];
+    const segs = 48;
+    layers.forEach((L, li) => {
+      const pts = [];
+      for (let i = 0; i < segs; i++) {
+        const th = (i / segs) * Math.PI * 2;
+        const r = organicIslandRadius(th, islandSeed + li * 17) * half * L.scale;
+        const u = Math.cos(th) * r + L.offU;
+        const v = Math.sin(th) * r + L.offV;
+        pts.push(projectIso(u, v, centerX, centerY, cosA, sinA, pitch));
+      }
+      const d = buildSmoothClosedPath(pts);
+      parts.push(`<path d="${d}" fill="${L.fill}" stroke="${L.stroke}" stroke-width="1"/>`);
+    });
+
+    // Subtle soft moss dapples merged into two lightweight paths (no per-tile DOM explosion!)
+    const dappleCount = Math.min(48, Math.max(16, Math.round(N * 2.5)));
+    let dDark = '', dLight = '';
+    for (let i = 0; i < dappleCount; i++) {
+      const th = seededRand(islandSeed + i * 37) * Math.PI * 2;
+      const radFrac = Math.sqrt(seededRand(islandSeed + i * 53)) * 0.84;
+      const r = organicIslandRadius(th, islandSeed) * half * radFrac;
+      const p = projectIso(Math.cos(th) * r, Math.sin(th) * r, centerX, centerY, cosA, sinA, pitch);
+      const rx = 14 + seededRand(islandSeed + i * 29) * 26;
+      const ry = rx * pitch * 0.9;
+      const seg = `M${(p.x - rx).toFixed(1)},${p.y.toFixed(1)} a${rx.toFixed(1)},${ry.toFixed(1)} 0 1,0 ${(rx * 2).toFixed(1)},0 a${rx.toFixed(1)},${ry.toFixed(1)} 0 1,0 ${(-rx * 2).toFixed(1)},0 `;
+      if (i % 2 === 0) dDark += seg; else dLight += seg;
+    }
+    parts.push(`<path d="${dDark}" fill="rgba(42, 88, 16, 0.10)"/>`);
+    parts.push(`<path d="${dLight}" fill="rgba(225, 255, 165, 0.11)"/>`);
+    return parts.join('');
+  }
 
   function getPlantDayKey(item) {
     const ts = item && item.timestamp != null ? Number(item.timestamp) : NaN;
@@ -1608,253 +2175,184 @@
     return `${y}-${m}-${day}`;
   }
 
-  function findBestClusterSlots(N, k, freeKeySet) {
-    if (k <= 0 || freeKeySet.size === 0) return [];
-    const targetCount = Math.min(k, freeKeySet.size);
-    if (targetCount === 1) {
-      // Search from forefront (highest r+c) toward back, preferring screen right (highest c-r)
-      for (let sum = 2 * (N - 1); sum >= 0; sum--) {
-        const rStart = Math.max(0, sum - (N - 1));
-        const rEnd = Math.min(N - 1, sum);
-        for (let r = rStart; r <= rEnd; r++) {
-          const c = sum - r;
-          if (freeKeySet.has(`${r},${c}`)) return [{ r, c }];
-        }
-      }
-      return [];
+  // O(N^2) balanced radial cluster growth: fills the entire organic curved island evenly from center outward,
+  // keeping each day's plants grouped in natural rounded groves with zero diagonal half-empty cutoff.
+  function placeDayGroupsRadial(N, dayGroups, landSlots, useGapForSmall) {
+    const total = N * N;
+    const isLand = new Uint8Array(total);
+    const freeMask = new Uint8Array(total);
+    const blocked4 = new Uint8Array(total);
+    let meanR = 0;
+    let meanC = 0;
+    for (let i = 0; i < landSlots.length; i++) {
+      const s = landSlots[i];
+      const idx = s.r * N + s.c;
+      isLand[idx] = 1;
+      freeMask[idx] = 1;
+      meanR += s.r;
+      meanC += s.c;
     }
+    const slotCount = landSlots.length || 1;
+    meanR /= slotCount;
+    meanC /= slotCount;
 
-    // Build 2D prefix sum of currently free tiles for O(1) rectangle availability checks
-    const stride = N + 1;
-    const pref = new Int32Array(stride * stride);
-    for (let r = 0; r < N; r++) {
-      let rowSum = 0;
-      for (let c = 0; c < N; c++) {
-        rowSum += freeKeySet.has(`${r},${c}`) ? 1 : 0;
-        pref[(r + 1) * stride + (c + 1)] = pref[r * stride + (c + 1)] + rowSum;
-      }
-    }
-
-    const countFree = (r0, c0, h, w) => {
-      const r1 = r0 + h;
-      const c1 = c0 + w;
-      return pref[r1 * stride + c1] - pref[r0 * stride + c1] - pref[r1 * stride + c0] + pref[r0 * stride + c0];
-    };
-
-    // Evaluate all compact rectangular shapes (h x w) across all positions, prioritizing
-    // forefront depth (avg r+c), then shifting toward screen right (avg c-r).
-    const maxDiag = 2 * (N - 1);
-    const maxRight = N - 1;
-    let bestScore = Infinity;
-    let bestPicked = null;
-
-    const getPickedForBox = (r0, c0, h, w, isSolid) => {
-      const boxCells = [];
-      const centerR = r0 + (h - 1) / 2;
-      const centerC = c0 + (w - 1) / 2;
-      for (let r = r0; r < r0 + h; r++) {
-        for (let c = c0; c < c0 + w; c++) {
-          if (freeKeySet.has(`${r},${c}`)) {
-            boxCells.push({ r, c });
-          }
-        }
-      }
-      if (!isSolid && boxCells.length > targetCount) {
-        boxCells.sort((a, b) => {
-          const da = Math.abs(a.r - centerR) + Math.abs(a.c - centerC);
-          const db = Math.abs(b.r - centerR) + Math.abs(b.c - centerC);
-          return da - db || (b.r + b.c) - (a.r + a.c) || (b.c - b.r) - (a.c - a.r);
-        });
-      } else {
-        boxCells.sort((a, b) => (b.r + b.c) - (a.r + a.c) || (b.c - b.r) - (a.c - a.r));
-      }
-      return boxCells.slice(0, targetCount);
-    };
-
-    for (let h = 1; h <= N; h++) {
-      for (let w = 1; w <= N; w++) {
-        if (h * w < targetCount) continue;
-        const waste = h * w - targetCount;
-        // Skip overly bloated bounding boxes once we already have a candidate
-        if (bestPicked && waste > targetCount + 2) continue;
-        const linePenalty = (targetCount >= 3 && (h === 1 || w === 1)) ? 12 : 0;
-        const shapeBase = waste * 0.4 + Math.abs(h - w) * 0.5 + linePenalty;
-        if (shapeBase >= bestScore) continue;
-
-        const maxR0 = N - h;
-        const maxC0 = N - w;
-
-        // Scan from forefront (highest r0+c0) toward back, right side (lower r0, higher c0) first
-        for (let sum = maxR0 + maxC0; sum >= 0; sum--) {
-          // Upper-bound avgDepth inside this diagonal position to skip impossible boxes quickly
-          const maxPossibleAvgDepth = sum + (h - 1) + (w - 1);
-          const optimisticDepthDist = Math.max(0, maxDiag - maxPossibleAvgDepth);
-          if (optimisticDepthDist * 2.0 + shapeBase >= bestScore) break;
-
-          const rStart = Math.max(0, sum - maxC0);
-          const rEnd = Math.min(maxR0, sum);
-          for (let r0 = rStart; r0 <= rEnd; r0++) {
-            const c0 = sum - r0;
-            const freeInBox = countFree(r0, c0, h, w);
-            if (freeInBox < targetCount) continue;
-
-            const isSolid = freeInBox === h * w;
-            const shapeScore = shapeBase + (isSolid ? 0 : 0.6);
-            if (shapeScore >= bestScore) continue;
-
-            const picked = getPickedForBox(r0, c0, h, w, isSolid);
-            let depthSum = 0;
-            let rightSum = 0;
-            for (let p = 0; p < picked.length; p++) {
-              depthSum += picked[p].r + picked[p].c;
-              rightSum += picked[p].c - picked[p].r;
-            }
-            const avgDepth = depthSum / picked.length;
-            const avgRight = rightSum / picked.length;
-            const rightDist = maxRight - avgRight;
-            const score = (maxDiag - avgDepth) * 2.0 + rightDist * 0.6 + shapeScore;
-            if (score < bestScore) {
-              bestScore = score;
-              bestPicked = picked;
-            }
-          }
-        }
-      }
-    }
-
-    if (!bestPicked) return [];
-    bestPicked.sort((a, b) => (b.r + b.c) - (a.r + a.c) || (b.c - b.r) - (a.c - a.r));
-    return bestPicked;
-  }
-
-  function blockNeighborsForDay(blockedSet, slots, mode) {
-    if (mode === 'none') return;
-    const isDiag = mode === '8';
-    for (let i = 0; i < slots.length; i++) {
-      const { r, c } = slots[i];
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-          if (dr === 0 && dc === 0) continue;
-          if (!isDiag && Math.abs(dr) + Math.abs(dc) > 1) continue;
-          blockedSet.add(`${r + dr},${c + dc}`);
-        }
-      }
-    }
-  }
-
-  function buildAvailableSet(freeKeySet, blockedSet) {
-    if (blockedSet.size === 0) return freeKeySet;
-    const avail = new Set();
-    freeKeySet.forEach((key) => {
-      if (!blockedSet.has(key)) avail.add(key);
-    });
-    return avail;
-  }
-
-  function isClusterConnected(slots) {
-    if (slots.length <= 1) return true;
-    const keySet = new Set(slots.map((s) => `${s.r},${s.c}`));
-    const visited = new Set();
-    const queue = [slots[0]];
-    visited.add(`${slots[0].r},${slots[0].c}`);
-    let head = 0;
-    while (head < queue.length) {
-      const cur = queue[head++];
-      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-      for (let d = 0; d < 4; d++) {
-        const nk = `${cur.r + dirs[d][0]},${cur.c + dirs[d][1]}`;
-        if (keySet.has(nk) && !visited.has(nk)) {
-          visited.add(nk);
-          queue.push({ r: cur.r + dirs[d][0], c: cur.c + dirs[d][1] });
-        }
-      }
-    }
-    return visited.size === slots.length;
-  }
-
-  function tryPlaceDayGroups(N, dayGroups, treeSlots, strictGapMode) {
-    const freeKeySet = new Set(treeSlots.map((s) => `${s.r},${s.c}`));
-    const blocked8 = new Set();
-    const blocked4 = new Set();
+    let freeCount = landSlots.length;
     const occupiedMap = new Map();
-    let allSpaced = true;
+    const dirs4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const dirs8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    const maxRDist = Math.max(1, N * 0.5);
 
+    const pickSeedTile = (requireGap, preferredAngle, grpIdx) => {
+      let bestIdx = -1;
+      let bestScore = Infinity;
+      const prefU = Math.cos(preferredAngle);
+      const prefV = Math.sin(preferredAngle);
+      for (let i = 0; i < landSlots.length; i++) {
+        const s = landSlots[i];
+        const idx = s.r * N + s.c;
+        if (!freeMask[idx]) continue;
+        if (requireGap && blocked4[idx]) continue;
+        const dr = s.r - meanR;
+        const dc = s.c - meanC;
+        const rad = Math.hypot(dr, dc);
+        // Gentle radial fill: center first, evenly sweeping all 4 quadrants around the island
+        let score = rad;
+        if (grpIdx === 0) {
+          // Newest day group sits right near the sunny front-center clearing
+          score += -0.28 * ((s.r + s.c) / N);
+        } else {
+          // Distribute subsequent day groups evenly around the meadow (prevents diagonal piling!)
+          const dirLen = rad || 1;
+          const dot = (dc * prefU + dr * prefV) / dirLen;
+          score += (1 - dot) * Math.min(2.2, maxRDist * 0.35);
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = idx;
+        }
+      }
+      return bestIdx;
+    };
+
+    const growCluster = (seedIdx, targetK, requireGap) => {
+      const picked = [];
+      if (seedIdx < 0 || targetK <= 0) return picked;
+      const seedR = Math.floor(seedIdx / N);
+      const seedC = seedIdx % N;
+      const visited = new Uint8Array(total);
+      const frontier = [seedIdx];
+      visited[seedIdx] = 1;
+
+      while (picked.length < targetK && frontier.length > 0) {
+        // Pick frontier cell closest to cluster center so each day forms a natural rounded grove
+        let bestPos = 0;
+        let bestD = Infinity;
+        for (let i = 0; i < frontier.length; i++) {
+          const ci = frontier[i];
+          const r = Math.floor(ci / N);
+          const c = ci % N;
+          const d = (r - seedR) * (r - seedR) + (c - seedC) * (c - seedC) + (i * 0.001);
+          if (d < bestD) {
+            bestD = d;
+            bestPos = i;
+          }
+        }
+        const cur = frontier[bestPos];
+        frontier[bestPos] = frontier[frontier.length - 1];
+        frontier.pop();
+
+        if (!freeMask[cur] || (requireGap && blocked4[cur])) continue;
+        freeMask[cur] = 0;
+        freeCount--;
+        const cr = Math.floor(cur / N);
+        const cc = cur % N;
+        picked.push({ r: cr, c: cc });
+
+        const nbList = picked.length < 3 ? dirs4 : dirs8;
+        for (let d = 0; d < nbList.length; d++) {
+          const nr = cr + nbList[d][0];
+          const nc = cc + nbList[d][1];
+          if (nr < 0 || nr >= N || nc < 0 || nc >= N) continue;
+          const ni = nr * N + nc;
+          if (!visited[ni] && freeMask[ni] && (!requireGap || !blocked4[ni])) {
+            visited[ni] = 1;
+            frontier.push(ni);
+          }
+        }
+      }
+      return picked;
+    };
+
+    const markGap = (slots) => {
+      for (let i = 0; i < slots.length; i++) {
+        const s = slots[i];
+        for (let d = 0; d < dirs4.length; d++) {
+          const nr = s.r + dirs4[d][0];
+          const nc = s.c + dirs4[d][1];
+          if (nr >= 0 && nr < N && nc >= 0 && nc < N) {
+            blocked4[nr * N + nc] = 1;
+          }
+        }
+      }
+    };
+
+    // Golden-angle spiral distributes day clusters harmoniously around 360 degrees of the island
+    const GOLDEN_ANGLE = 2.3999632297;
     for (let g = 0; g < dayGroups.length; g++) {
       const grp = dayGroups[g];
       const count = grp.entries.length;
-      let chosen = null;
+      const prefAngle = 0.78 + g * GOLDEN_ANGLE;
+      let offset = 0;
 
-      if (strictGapMode === '8') {
-        const avail8 = buildAvailableSet(freeKeySet, blocked8);
-        if (avail8.size < count) return null;
-        const cand = findBestClusterSlots(N, count, avail8);
-        if (cand.length < count || !isClusterConnected(cand)) return null;
-        chosen = cand;
-      } else if (strictGapMode === '4') {
-        const avail4 = buildAvailableSet(freeKeySet, blocked4);
-        if (avail4.size < count) return null;
-        const cand = findBestClusterSlots(N, count, avail4);
-        if (cand.length < count || !isClusterConnected(cand)) return null;
-        chosen = cand;
-      } else {
-        // Fallback mode: prefer 8-neighbor gap, then 4-neighbor gap, then any free tile
-        const avail8 = dayGroups.length > 1 ? buildAvailableSet(freeKeySet, blocked8) : freeKeySet;
-        if (avail8.size >= count) {
-          const cand = findBestClusterSlots(N, count, avail8);
-          if (cand.length === count) chosen = cand;
-        }
-        if (!chosen && dayGroups.length > 1) {
-          const avail4 = buildAvailableSet(freeKeySet, blocked4);
-          if (avail4.size >= count) {
-            const cand = findBestClusterSlots(N, count, avail4);
-            if (cand.length === count) chosen = cand;
-          }
-        }
-        if (!chosen) {
-          allSpaced = false;
-          let offset = 0;
-          while (offset < count && freeKeySet.size > 0) {
-            const remaining = count - offset;
-            const cand = findBestClusterSlots(N, remaining, freeKeySet);
-            if (cand.length === 0) break;
+      // Try gentle 1-tile breathing gap on smaller groves if space permits
+      if (useGapForSmall && g > 0 && freeCount > count * 1.45) {
+        const seedIdx = pickSeedTile(true, prefAngle, g);
+        if (seedIdx >= 0) {
+          const cand = growCluster(seedIdx, count, true);
+          if (cand.length === count) {
             for (let i = 0; i < cand.length; i++) {
-              const slot = cand[i];
-              const entry = grp.entries[offset + i];
-              const key = `${slot.r},${slot.c}`;
-              freeKeySet.delete(key);
-              occupiedMap.set(key, { item: entry.item, idx: entry.idx });
+              occupiedMap.set(`${cand[i].r},${cand[i].c}`, { item: grp.entries[i].item, idx: grp.entries[i].idx });
             }
-            blockNeighborsForDay(blocked8, cand, '8');
-            blockNeighborsForDay(blocked4, cand, '4');
-            offset += cand.length;
+            markGap(cand);
+            continue;
           }
-          while (offset < count) {
-            const entry = grp.entries[offset];
-            const slot = treeSlots[entry.idx % treeSlots.length];
-            occupiedMap.set(`${slot.r},${slot.c}`, { item: entry.item, idx: entry.idx });
-            offset++;
+          // Restore partial pick if spaced cluster couldn't fit completely
+          for (let i = 0; i < cand.length; i++) {
+            const idx = cand[i].r * N + cand[i].c;
+            freeMask[idx] = 1;
+            freeCount++;
           }
-          continue;
         }
       }
 
-      for (let i = 0; i < chosen.length; i++) {
-        const slot = chosen[i];
-        const entry = grp.entries[i];
-        const key = `${slot.r},${slot.c}`;
-        freeKeySet.delete(key);
-        occupiedMap.set(key, { item: entry.item, idx: entry.idx });
+      while (offset < count && freeCount > 0) {
+        const seedIdx = pickSeedTile(false, prefAngle + offset * 0.15, g);
+        if (seedIdx < 0) break;
+        const cand = growCluster(seedIdx, count - offset, false);
+        if (cand.length === 0) break;
+        for (let i = 0; i < cand.length; i++) {
+          const entry = grp.entries[offset + i];
+          occupiedMap.set(`${cand[i].r},${cand[i].c}`, { item: entry.item, idx: entry.idx });
+        }
+        if (useGapForSmall) markGap(cand);
+        offset += cand.length;
       }
-      blockNeighborsForDay(blocked8, chosen, '8');
-      blockNeighborsForDay(blocked4, chosen, '4');
+
+      // Emergency wrap if ever slightly over capacity
+      while (offset < count && landSlots.length > 0) {
+        const entry = grp.entries[offset];
+        const fallback = landSlots[entry.idx % landSlots.length];
+        occupiedMap.set(`${fallback.r},${fallback.c}`, { item: entry.item, idx: entry.idx });
+        offset++;
+      }
     }
 
-    return { occupiedMap, allSpaced };
+    return occupiedMap;
   }
 
   function getStaticGroveLayout(items, state) {
     const orderedItems = items.slice();
-    const layoutKey = `${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
+    const layoutKey = `curved-v1:${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
     if (state && state.cachedLayout && state.cachedLayout.key === layoutKey) {
       return state.cachedLayout;
     }
@@ -1876,440 +2374,267 @@
       grp.entries.push({ item, idx, ts: validTs });
     });
 
-    // Place most recent day groups and newest plants first so they occupy the forefront
     dayGroups.sort((a, b) => b.maxTs - a.maxTs || String(b.dayKey).localeCompare(String(a.dayKey)));
     dayGroups.forEach((grp) => {
       grp.entries.sort((a, b) => b.ts - a.ts || b.idx - a.idx);
     });
 
-    const baseN = computeGridSize(orderedItems.length);
-    let N = baseN;
-    let ponds = [];
-    let pondTileKeys = new Set();
-    let occupiedMap = new Map();
+    // Deterministic organic island shape seed tied gently to grove scale
+    const islandSeed = 17 + (Math.min(60, Math.floor(orderedItems.length / 20)) * 7);
 
-    const buildForN = (candN) => {
-      const p = buildForestPonds(candN, orderedItems.length);
-      const allSlots = buildTileSlots(candN);
-      const slots = allSlots.filter((s) => !p.pondTileKeys.has(`${s.r},${s.c}`));
-      const treeSlots = slots.length > 0 ? slots : allSlots;
-      return { ponds: p.ponds, pondTileKeys: p.pondTileKeys, treeSlots };
-    };
+    // Find tightest curved organic island whose dry land slots cleanly fit all plants (zero half-empty sprawl!)
+    const targetSlots = orderedItems.length <= 0
+      ? 12
+      : (orderedItems.length <= 16
+        ? Math.ceil(orderedItems.length * 1.25) + 2
+        : (orderedItems.length <= 60
+          ? Math.ceil(orderedItems.length * 1.15) + 3
+          : Math.ceil(orderedItems.length * 1.07) + 4));
 
-    if (dayGroups.length <= 1) {
-      const built = buildForN(baseN);
-      N = baseN;
-      ponds = built.ponds;
-      pondTileKeys = built.pondTileKeys;
-      const res = tryPlaceDayGroups(baseN, dayGroups, built.treeSlots, 'fallback');
-      occupiedMap = res.occupiedMap;
-    } else {
-      // Find the smallest grid size that separates each day's cluster with a 1-tile grass gap
-      let paddedArea = 0;
-      dayGroups.forEach((grp) => {
-        const k = grp.entries.length;
-        const w = Math.ceil(Math.sqrt(k));
-        const h = Math.ceil(k / w);
-        paddedArea += (h + 1) * (w + 1);
-      });
-      const minSpacedN = Math.max(baseN + 1, Math.ceil(Math.sqrt(paddedArea)) - 1);
-      const maxSpacedN = Math.max(minSpacedN + 3, Math.ceil(Math.sqrt(orderedItems.length * 2.8)));
-      let placed = false;
+    let N = Math.max(4, Math.ceil(Math.sqrt(targetSlots * 1.12)));
+    let streamSpec = null;
+    let landSlots = [];
+    let margin = 0.90;
 
-      // Pass 1: orthogonal 1-tile gap keeps grids compact while clearly separating days
-      for (let candN = minSpacedN; candN <= maxSpacedN; candN++) {
-        const built = buildForN(candN);
-        const res = tryPlaceDayGroups(candN, dayGroups, built.treeSlots, '4');
-        if (res) {
-          N = candN;
-          ponds = built.ponds;
-          pondTileKeys = built.pondTileKeys;
-          occupiedMap = res.occupiedMap;
-          placed = true;
-          break;
+    for (let attempt = 0; attempt < 18; attempt++) {
+      const half = N / 2;
+      streamSpec = buildOrganicStreamSpec(half, islandSeed, N);
+      const slots = [];
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          const u = c + 0.5 - half;
+          const v = r + 0.5 - half;
+          if (!isPointInsideIsland(u, v, half, margin, islandSeed)) continue;
+          if (isCellNearWater(u, v, streamSpec, orderedItems.length > 100 ? -0.10 : 0.0)) continue;
+          slots.push({ r, c, u, v });
         }
       }
+      if (slots.length >= targetSlots || (orderedItems.length > 0 && slots.length >= orderedItems.length && attempt >= 4)) {
+        landSlots = slots;
+        break;
+      }
+      N++;
+    }
 
-      if (!placed) {
-        const built = buildForN(maxSpacedN);
-        N = maxSpacedN;
-        ponds = built.ponds;
-        pondTileKeys = built.pondTileKeys;
-        const res = tryPlaceDayGroups(maxSpacedN, dayGroups, built.treeSlots, 'fallback');
-        occupiedMap = res.occupiedMap;
+    if (landSlots.length < orderedItems.length) {
+      // Final safety pass without extra water padding so zero plants ever overlap
+      const half = N / 2;
+      landSlots = [];
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          const u = c + 0.5 - half;
+          const v = r + 0.5 - half;
+          if (!isPointInsideIsland(u, v, half, 0.93, islandSeed)) continue;
+          landSlots.push({ r, c, u, v });
+        }
       }
     }
 
-    const { streams, streamTileKeys, streamCellMap } = buildForestStreams(N, ponds, pondTileKeys);
-    const { trailTileKeys, trailCellMap, trailHeadEdges } = buildForestTrails(N, ponds, pondTileKeys);
-    const steplandLevels = buildSteplandGrid(N, ponds, streams);
-
-    // Edge lookup for quick stream-rim avoidance when placing outer perimeter stones
-    const streamBorderEdges = new Set();
-    streams.forEach((st) => {
-      st.tiles.forEach((t, idx) => {
-        if (idx === 0 || idx === st.tiles.length - 1) {
-          if (t.r === 0) streamBorderEdges.add(`${t.r},${t.c},N`);
-          if (t.r === N - 1) streamBorderEdges.add(`${t.r},${t.c},S`);
-          if (t.c === 0) streamBorderEdges.add(`${t.r},${t.c},W`);
-          if (t.c === N - 1) streamBorderEdges.add(`${t.r},${t.c},E`);
-        }
-      });
-    });
+    const useGapForSmall = dayGroups.length > 1 && orderedItems.length <= 36;
+    const occupiedMap = placeDayGroupsRadial(N, dayGroups, landSlots, useGapForSmall);
 
     const layout = {
       key: layoutKey,
       N,
+      islandSeed,
       orderedItems,
-      ponds,
-      pondTileKeys,
-      streams,
-      streamTileKeys,
-      streamCellMap,
-      trailTileKeys,
-      trailCellMap,
-      trailHeadEdges,
-      steplandLevels,
-      occupiedMap,
-      streamBorderEdges
+      streamSpec,
+      landSlots,
+      plotCount: landSlots.length,
+      occupiedMap
     };
     if (state) state.cachedLayout = layout;
     return layout;
   }
 
+  function buildEllipticalRingPoints(cx, cy, rx, ry, segs) {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      pts.push(`${(cx + Math.cos(a) * rx).toFixed(1)},${(cy + Math.sin(a) * ry).toFixed(1)}`);
+    }
+    return pts.join(' ');
+  }
+
   function computePlatformGeometry(items, state, lite) {
     const layout = getStaticGroveLayout(items, state);
     const N = layout.N;
-    const diamondW = N * TILE_W;
-    const diamondH = N * TILE_H;
-    const svgW = diamondW + PADDING_X * 2;
-    const svgH = diamondH + PADDING_TOP + WALL_DEPTH + PADDING_BOTTOM;
-    const centerX = svgW / 2;
-    const centerY = PADDING_TOP + diamondH / 2;
-
+    const islandSeed = layout.islandSeed;
     const cosA = Math.cos(DEFAULT_YAW);
     const sinA = Math.sin(DEFAULT_YAW);
     const pitch = DEFAULT_PITCH;
-    const wallDepth = WALL_DEPTH * (1.16 - pitch * 0.32);
-    const stepH = 15.5 * pitch;
+    const wallDepth = Math.max(40, WALL_DEPTH * (1.28 - pitch * 0.24));
     const half = N / 2;
 
-    const {
-      orderedItems,
-      ponds,
-      pondTileKeys,
-      streamCellMap,
-      trailTileKeys,
-      trailCellMap,
-      trailHeadEdges,
-      steplandLevels,
-      occupiedMap,
-      streamBorderEdges
-    } = layout;
+    const { orderedItems, streamSpec, landSlots, plotCount, occupiedMap } = layout;
 
-    // 4 platform corners in clockwise grid order (base level = 0)
-    const corners = [
-      projectIso(-half, -half, centerX, centerY, cosA, sinA, pitch),
-      projectIso(half, -half, centerX, centerY, cosA, sinA, pitch),
-      projectIso(half, half, centerX, centerY, cosA, sinA, pitch),
-      projectIso(-half, half, centerX, centerY, cosA, sinA, pitch)
-    ];
-
-    // Outward edge normals in (u, v) grid space with outer tile coordinate lookup
-    const edgeDefs = [
-      { idx: 0, a: corners[0], b: corners[1], nu: 0, nv: -1, stoneSeed: 100, turfSeed: 11, getTile: (i) => ({ r: 0, c: i }) },
-      { idx: 1, a: corners[1], b: corners[2], nu: 1, nv: 0, stoneSeed: 900, turfSeed: 77, getTile: (i) => ({ r: i, c: N - 1 }) },
-      { idx: 2, a: corners[2], b: corners[3], nu: 0, nv: 1, stoneSeed: 350, turfSeed: 43, getTile: (i) => ({ r: N - 1, c: N - 1 - i }) },
-      { idx: 3, a: corners[3], b: corners[0], nu: -1, nv: 0, stoneSeed: 620, turfSeed: 99, getTile: (i) => ({ r: N - 1 - i, c: 0 }) }
-    ];
-
-    const visibleEdges = [];
-    edgeDefs.forEach((edge) => {
-      const nyScreen = edge.nu * sinA + edge.nv * cosA;
-      const nxScreen = edge.nu * cosA - edge.nv * sinA;
-      if (nyScreen > 0.005) {
-        const leftIsA = edge.a.x <= edge.b.x;
-        const leftPt = leftIsA ? edge.a : edge.b;
-        const rightPt = leftIsA ? edge.b : edge.a;
-        const isShaded = nxScreen >= 0;
-        visibleEdges.push({
-          ...edge,
-          leftIsA,
-          leftPt,
-          rightPt,
-          isShaded
-        });
-      }
-    });
-
-    const shadowPts = corners
-      .map((pt) => `${pt.x.toFixed(1)},${(pt.y + wallDepth + 14).toFixed(1)}`)
-      .join(' ');
-
-    const clipDefs = [];
-    const wallsMarkup = [];
-    const turfMarkup = [];
-
-    visibleEdges.forEach((edge) => {
-      const p0 = edge.leftPt;
-      const p1 = edge.rightPt;
-      const segTopPts = [];
-
-      for (let i = 0; i < N; i++) {
-        const segIdx = edge.leftIsA ? i : (N - 1 - i);
-        const tc = edge.getTile(segIdx);
-        const elev = (steplandLevels[tc.r] ? steplandLevels[tc.r][tc.c] : 0) * stepH;
-        const tStart = i / N;
-        const tEnd = (i + 1) / N;
-        const segA = {
-          x: p0.x + (p1.x - p0.x) * tStart,
-          y: p0.y + (p1.y - p0.y) * tStart - elev
-        };
-        const segB = {
-          x: p0.x + (p1.x - p0.x) * tEnd,
-          y: p0.y + (p1.y - p0.y) * tEnd - elev
-        };
-        segTopPts.push(`${segA.x.toFixed(1)},${segA.y.toFixed(1)} ${segB.x.toFixed(1)},${segB.y.toFixed(1)}`);
-        if (!lite) {
-          turfMarkup.push(renderScallopedTurfEdge(segA, segB, edge.isShaded, N, edge.turfSeed + i * 17, 3));
-        }
-      }
-
-      const wallPts = `${segTopPts.join(' ')} ${p1.x.toFixed(1)},${(p1.y + wallDepth).toFixed(1)} ${p0.x.toFixed(1)},${(p0.y + wallDepth).toFixed(1)}`;
-      const gradId = edge.isShaded ? 'isoSoilGradR' : 'isoSoilGradL';
-
-      if (lite) {
-        wallsMarkup.push(`<polygon points="${wallPts}" fill="url(#${gradId})"/>`);
-      } else {
-        const clipId = `soil-clip-${state.uid}-e${edge.idx}`;
-        clipDefs.push(`<clipPath id="${clipId}"><polygon points="${wallPts}"/></clipPath>`);
-        wallsMarkup.push(
-          `<polygon points="${wallPts}" fill="url(#${gradId})"/>` +
-          `<g clip-path="url(#${clipId})">${renderSoilStones(p0, p1, edge.isShaded, N, wallDepth, edge.stoneSeed)}</g>`
-        );
-      }
-    });
-
-    // Checkerboard grass platform tiles sorted back-to-front along rotated depth
-    const cells = [];
-    for (let r = 0; r < N; r++) {
-      for (let c = 0; c < N; c++) {
-        const cu = c + 0.5 - half;
-        const cv = r + 0.5 - half;
-        const depth = cu * sinA + cv * cosA;
-        const level = steplandLevels[r][c];
-        cells.push({ r, c, cu, cv, depth, level });
-      }
+    // Smooth curved outer contour of the entire forest slab (first measure tight bounds around origin)
+    const contourSegs = N >= 14 ? 64 : 72;
+    const rawContourPts = buildIslandContourPoints(half, 1.0, islandSeed, contourSegs, 0, 0, cosA, sinA, pitch, 0);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < rawContourPts.length; i++) {
+      const pt = rawContourPts[i];
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
     }
-    cells.sort((a, b) => a.depth - b.depth || a.r - b.r || a.c - b.c);
+    const padX = 54;
+    const padTop = 94;
+    const padBottom = Math.ceil(wallDepth * 1.12) + 46;
+    const svgW = Math.ceil((maxX - minX) + padX * 2);
+    const svgH = Math.ceil((maxY - minY) + padTop + padBottom);
+    const centerX = padX - minX;
+    const centerY = padTop - minY;
 
-    // Map each pond to its front-most tile in back-to-front cell order for exact 3D occlusion
-    const cellOrderByKey = new Map();
-    cells.forEach((cell, idx) => cellOrderByKey.set(`${cell.r},${cell.c}`, idx));
-    const pondsAtTriggerTile = new Map();
-    const renderedPonds = ponds.map((pond, pIdx) => {
-      const rp = renderIsometricPond(pond, pIdx, half, centerX, centerY, cosA, sinA, pitch, state.uid, stepH);
-      if (rp.clipDef) clipDefs.push(rp.clipDef);
-      let triggerIdx = -1;
-      let triggerKey = '';
-      pond.tiles.forEach((t) => {
-        const key = `${t.r},${t.c}`;
-        const ord = cellOrderByKey.get(key);
-        if (typeof ord === 'number' && ord > triggerIdx) {
-          triggerIdx = ord;
-          triggerKey = key;
-        }
-      });
-      if (triggerKey) {
-        if (!pondsAtTriggerTile.has(triggerKey)) pondsAtTriggerTile.set(triggerKey, []);
-        pondsAtTriggerTile.get(triggerKey).push(rp.pondSvg);
-      }
-      return rp;
-    });
+    const contourPts = rawContourPts.map((pt) => ({
+      x: pt.x + centerX,
+      y: pt.y + centerY,
+      u: pt.u,
+      v: pt.v,
+      theta: pt.theta
+    }));
+    const topPath = buildSmoothClosedPath(contourPts);
+    const frontPts = extractFrontRimArc(contourPts);
+    const { wallPath, bottomPts } = buildCurvedWallPathAndPoints(frontPts, wallDepth, islandSeed);
 
-    // Interior step edge definitions in (u, v) space
-    const interiorStepDirs = [
-      { dr: -1, dc: 0, nu: 0, nv: -1, aOff: [0, 0], bOff: [1, 0] },
-      { dr: 0, dc: 1, nu: 1, nv: 0, aOff: [1, 0], bOff: [1, 1] },
-      { dr: 1, dc: 0, nu: 0, nv: 1, aOff: [1, 1], bOff: [0, 1] },
-      { dr: 0, dc: -1, nu: -1, nv: 0, aOff: [0, 1], bOff: [0, 0] }
+    // Soft grounded organic drop shadow matching the curved slab outline
+    const shadowPts = buildIslandContourPoints(half, 1.03, islandSeed, 44, centerX, centerY, cosA, sinA, pitch, wallDepth + 15);
+    const shadowPath = buildSmoothClosedPath(shadowPts);
+
+    const topClipId = `island-top-clip-${state.uid}`;
+    const wallClipId = `island-wall-clip-${state.uid}`;
+    const clipDefs = [
+      `<clipPath id="${topClipId}"><path d="${topPath}"/></clipPath>`,
+      `<clipPath id="${wallClipId}"><path d="${wallPath}"/></clipPath>`
     ];
 
+    const wallsMarkup = lite
+      ? `<path d="${wallPath}" fill="url(#isoCurvedSoilGrad)"/>`
+      : `<path d="${wallPath}" fill="url(#isoCurvedSoilGrad)"/>` +
+        `<g clip-path="url(#${wallClipId})">${renderCurvedSoilDetails(frontPts, bottomPts, N, wallDepth, 100 + islandSeed)}</g>`;
+
+    const turfMarkup = lite ? '' : renderCurvedTurfEdge(frontPts, N, 43 + islandSeed);
+
+    // Meadow surface: rich gradient base + soft curved elevation contours + dappled moss (only a handful of SVG nodes!)
     const tilesMarkup = [];
+    tilesMarkup.push(`<g clip-path="url(#${topClipId})">`);
+    tilesMarkup.push(`<path d="${topPath}" fill="url(#isoMeadowBaseGrad)"/>`);
+    if (!lite) {
+      tilesMarkup.push(buildSmoothIslandMeadowContours(half, islandSeed, centerX, centerY, cosA, sinA, pitch, N));
+    }
+
+    // Winding organic brook, lily-pad ponds, and cliff waterfall
+    const water = renderOrganicStreamAndPonds(streamSpec, centerX, centerY, cosA, sinA, pitch, state.uid, frontPts, bottomPts, wallDepth);
+    if (water.clipDefs) clipDefs.push(water.clipDefs);
+    tilesMarkup.push(water.waterMarkup);
+
+    // Subtle sunlit moss rim highlight around the curved upper border
+    tilesMarkup.push(`<path d="${topPath}" fill="none" stroke="rgba(222,252,155,0.42)" stroke-width="2.2"/>`);
+    tilesMarkup.push(`</g>`);
+
+    // Organic outer edge mossy lip shadow + rim boulders along back & curves
     const terrainPropsMarkup = [];
     const pinPositions = [];
     const tilePtsByIdx = new Map();
     let selectedTilePts = '';
 
-    cells.forEach(({ r, c, cu, cv, level }, orderIdx) => {
-      const u0 = c - half;
-      const v0 = r - half;
-      const elevPx = level * stepH;
-      const b0 = projectIso(u0, v0, centerX, centerY, cosA, sinA, pitch);
-      const b1 = projectIso(u0 + 1, v0, centerX, centerY, cosA, sinA, pitch);
-      const b2 = projectIso(u0 + 1, v0 + 1, centerX, centerY, cosA, sinA, pitch);
-      const b3 = projectIso(u0, v0 + 1, centerX, centerY, cosA, sinA, pitch);
-
-      // Draw visible interior terrace step risers dropping down to lower adjacent terraces
-      interiorStepDirs.forEach((dir, dIdx) => {
-        const nr = r + dir.dr;
-        const nc = c + dir.dc;
-        if (nr < 0 || nr >= N || nc < 0 || nc >= N) return;
-        const nLevel = steplandLevels[nr][nc];
-        if (level <= nLevel) return;
-        const nyScreen = dir.nu * sinA + dir.nv * cosA;
-        if (nyScreen <= 0.005) return;
-        const nxScreen = dir.nu * cosA - dir.nv * sinA;
-        const eA = projectIso(u0 + dir.aOff[0], v0 + dir.aOff[1], centerX, centerY, cosA, sinA, pitch);
-        const eB = projectIso(u0 + dir.bOff[0], v0 + dir.bOff[1], centerX, centerY, cosA, sinA, pitch);
-        tilesMarkup.push(
-          renderTerraceStepRiser(eA, eB, elevPx, nLevel * stepH, nxScreen >= 0, r * 131 + c * 73 + dIdx * 19)
-        );
-      });
-
-      const polyPts = [
-        `${b0.x.toFixed(1)},${(b0.y - elevPx).toFixed(1)}`,
-        `${b1.x.toFixed(1)},${(b1.y - elevPx).toFixed(1)}`,
-        `${b2.x.toFixed(1)},${(b2.y - elevPx).toFixed(1)}`,
-        `${b3.x.toFixed(1)},${(b3.y - elevPx).toFixed(1)}`
-      ].join(' ');
-
-      const isEven = (r + c) % 2 === 0;
-      const fill = getTerraceGrassColor(level, isEven);
-      const occ = occupiedMap.get(`${r},${c}`);
-      const isSelected = occ && state.selectedIdx === occ.idx;
-      if (occ) {
-        tilePtsByIdx.set(occ.idx, polyPts);
-        if (isSelected) selectedTilePts = polyPts;
-      }
-
-      tilesMarkup.push(
-        `<polygon points="${polyPts}" fill="${fill}" stroke="rgba(40,70,10,0.10)" stroke-width="0.6"/>` +
-        (lite ? '' : renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level))
-      );
-
-      const streamCell = streamCellMap.get(`${r},${c}`);
-      const trailCell = trailCellMap.get(`${r},${c}`);
-      const isStreamTile = Boolean(streamCell);
-
-      if (trailCell && !isStreamTile) {
-        tilesMarkup.push(
-          renderTrailTileSegment(trailCell, cu, cv, level, steplandLevels, centerX, centerY, cosA, sinA, pitch, stepH, false, 'base')
-        );
-      }
-
-      if (streamCell) {
-        tilesMarkup.push(
-          renderStreamTileSegment(streamCell, cu, cv, level, steplandLevels, half, centerX, centerY, cosA, sinA, pitch, stepH)
-        );
-      }
-
-      if (trailCell && isStreamTile) {
-        tilesMarkup.push(
-          renderTrailTileSegment(trailCell, cu, cv, level, steplandLevels, centerX, centerY, cosA, sinA, pitch, stepH, true, 'ford')
-        );
-      }
-
-      const trigPonds = pondsAtTriggerTile.get(`${r},${c}`);
-      if (trigPonds) {
-        tilesMarkup.push(`<g pointer-events="none">${trigPonds.join('')}</g>`);
-      }
-
-      // Stones & boulder clusters IN the forest (corner pockets away from trunks & trails)
-      const cellKey = `${r},${c}`;
-      const isPond = pondTileKeys.has(cellKey);
-      const isTrail = trailTileKeys.has(cellKey);
-      if (!lite && !isPond && !isTrail) {
-        const stoneSeed = r * 173 + c * 257 + N * 41;
-        const stoneRoll = seededRand(stoneSeed);
-        const interiorThresh = N <= 6 ? 0.34 : (occ ? 0.25 : 0.22);
-        if (stoneRoll < interiorThresh) {
-          const cornerIdx = Math.floor(seededRand(stoneSeed + 19) * 4);
-          const cornerOffsets = [[-0.35, -0.35], [0.35, -0.35], [0.35, 0.35], [-0.35, 0.35]];
-          const [offU, offV] = cornerOffsets[cornerIdx];
-          const sPt = projectIso(cu + offU, cv + offV, centerX, centerY, cosA, sinA, pitch);
-          const kind = isStreamTile ? 1 : Math.floor(seededRand(stoneSeed + 29) * 3);
-          const sc = (occ ? 0.48 : 0.60) + seededRand(stoneSeed + 37) * 0.20;
-          tilesMarkup.push(
-            `<g class="iso-forest-stone" transform="translate(${sPt.x.toFixed(1)}, ${(sPt.y - elevPx).toFixed(1)})" pointer-events="none">${renderBoulderCluster(kind, sc, stoneSeed + 5)}</g>`
-          );
-        }
-      }
-
-      // Stones & granite/cobble clusters AROUND the outer forest rim
-      if (!lite && !isPond) {
-        const borderSpecs = [];
-        if (r === 0) borderSpecs.push({ dir: 'N', du: 0, dv: -0.44, nu: 0, nv: -1, tu: 1, tv: 0 });
-        if (c === N - 1) borderSpecs.push({ dir: 'E', du: 0.44, dv: 0, nu: 1, nv: 0, tu: 0, tv: 1 });
-        if (r === N - 1) borderSpecs.push({ dir: 'S', du: 0, dv: 0.44, nu: 0, nv: 1, tu: -1, tv: 0 });
-        if (c === 0) borderSpecs.push({ dir: 'W', du: -0.44, dv: 0, nu: -1, nv: 0, tu: 0, tv: -1 });
-
-        borderSpecs.forEach((bs, bIdx) => {
-          const edgeTag = `${r},${c},${bs.dir}`;
-          if (streamBorderEdges.has(edgeTag) || trailHeadEdges.has(edgeTag)) return;
-          const rimSeed = r * 313 + c * 419 + bIdx * 89 + N * 17;
-          const isCornerTile = (r === 0 || r === N - 1) && (c === 0 || c === N - 1);
-          const rimRoll = seededRand(rimSeed);
-          const threshold = isCornerTile ? 0.72 : 0.48;
-          if (rimRoll > threshold) return;
-
-          const along = (seededRand(rimSeed + 11) - 0.5) * (isCornerTile ? 0.16 : 0.42);
-          const rimPt = projectIso(cu + bs.du + bs.tu * along, cv + bs.dv + bs.tv * along, centerX, centerY, cosA, sinA, pitch);
-          const rx = rimPt.x.toFixed(1);
-          const ry = (rimPt.y - elevPx).toFixed(1);
-          const nyScreen = bs.nu * sinA + bs.nv * cosA;
-          const isFrontRim = nyScreen > 0.005;
-
-          const stoneSvg = (rimRoll < (isCornerTile ? 0.45 : 0.24))
-            ? renderBoulderCluster(Math.floor(seededRand(rimSeed + 23) * 3), (isCornerTile ? 0.74 : 0.56) + seededRand(rimSeed + 31) * 0.28, rimSeed + 7)
-            : renderRimPebbles(rimSeed + 13, 0.85 + seededRand(rimSeed + 37) * 0.35);
-
-          const wrapped = `<g class="iso-rim-stone" transform="translate(${rx}, ${ry})" pointer-events="none">${stoneSvg}</g>`;
-          if (isFrontRim) {
-            terrainPropsMarkup.push(wrapped);
-          } else {
-            tilesMarkup.push(wrapped);
-          }
-        });
-      }
-
-      const baseCenterPt = projectIso(cu, cv, centerX, centerY, cosA, sinA, pitch);
-      const centerPt = { x: baseCenterPt.x, y: baseCenterPt.y - elevPx };
-      if (occ) {
-        const leftPct = ((centerPt.x / svgW) * 100).toFixed(4);
-        const topPct = ((centerPt.y / svgH) * 100).toFixed(4);
-        const widthPct = ((PLANT_SVG_UNITS / svgW) * 100).toFixed(4);
-        const zIdx = 10 + orderIdx * 2 + (isSelected ? 1 : 0);
-        pinPositions.push({
-          idx: occ.idx,
-          item: occ.item,
-          leftPct,
-          topPct,
-          widthPct,
-          zIdx,
-          isSelected
-        });
-      } else if (!lite && !isPond && !isStreamTile && !isTrail) {
-        const propSvg = renderTerrainProp(r * 97 + c * 193 + N * 31);
-        if (propSvg) {
+    // Tasteful capped scatter of moss boulders, mushrooms, wildflowers & tufts across open land & rim
+    if (!lite) {
+      const freeSlots = landSlots.filter((s) => !occupiedMap.has(`${s.r},${s.c}`));
+      const maxProps = N >= 14 ? Math.min(34, Math.max(16, Math.round(N * 1.6))) : Math.min(30, freeSlots.length);
+      const step = freeSlots.length > maxProps ? Math.max(1, Math.floor(freeSlots.length / maxProps)) : 1;
+      for (let i = 0; i < freeSlots.length; i += step) {
+        const s = freeSlots[i];
+        const seed = s.r * 131 + s.c * 257 + islandSeed * 13;
+        const p = projectIso(s.u, s.v, centerX, centerY, cosA, sinA, pitch);
+        const roll = seededRand(seed);
+        if (roll < 0.22) {
+          const kind = Math.floor(seededRand(seed + 19) * 3);
+          const sc = 0.50 + seededRand(seed + 29) * 0.22;
           terrainPropsMarkup.push(
-            `<g transform="translate(${centerPt.x.toFixed(1)}, ${centerPt.y.toFixed(1)})" pointer-events="none">${propSvg}</g>`
+            `<g class="iso-forest-stone" transform="translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})" pointer-events="none">${renderBoulderCluster(kind, sc, seed + 5)}</g>`
           );
+        } else {
+          const propSvg = renderTerrainProp(seed + 41);
+          if (propSvg) {
+            terrainPropsMarkup.push(
+              `<g transform="translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})" pointer-events="none">${propSvg}</g>`
+            );
+          }
         }
       }
+
+      // Curated granite/cobble clusters nestled right around the curved organic rim (like OIP_8f62c3c9.webp)
+      const rimRockCount = Math.min(18, Math.max(8, Math.round(N * 0.95)));
+      for (let i = 0; i < rimRockCount; i++) {
+        const th = (i / rimRockCount) * Math.PI * 2 + (seededRand(islandSeed + i * 23) - 0.5) * 0.18;
+        // Skip right next to waterfall exit
+        const angDiff = Math.abs(Math.atan2(Math.sin(th - streamSpec.exitTheta), Math.cos(th - streamSpec.exitTheta)));
+        if (angDiff < 0.22) continue;
+        const rEdge = organicIslandRadius(th, islandSeed) * half * (0.91 + seededRand(islandSeed + i * 31) * 0.04);
+        const p = projectIso(Math.cos(th) * rEdge, Math.sin(th) * rEdge, centerX, centerY, cosA, sinA, pitch);
+        const rockSvg = i % 3 === 0
+          ? renderBoulderCluster(Math.floor(seededRand(islandSeed + i * 17) * 3), 0.58 + seededRand(islandSeed + i * 11) * 0.24, islandSeed + i * 13)
+          : renderRimPebbles(islandSeed + i * 19, 0.85 + seededRand(islandSeed + i * 7) * 0.30);
+        terrainPropsMarkup.push(
+          `<g class="iso-rim-stone" transform="translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})" pointer-events="none">${rockSvg}</g>`
+        );
+      }
+    }
+
+    // Build depth-sorted plant pins with subtle natural meadow jitter so clusters look organic & lush
+    const placedEntries = [];
+    occupiedMap.forEach((occ, key) => {
+      const sep = key.indexOf(',');
+      const r = parseInt(key.slice(0, sep), 10);
+      const c = parseInt(key.slice(sep + 1), 10);
+      const jSeed = r * 97 + c * 173 + occ.idx * 29;
+      const ju = (seededRand(jSeed) - 0.5) * 0.18;
+      const jv = (seededRand(jSeed + 7) - 0.5) * 0.18;
+      const u = c + 0.5 - half + ju;
+      const v = r + 0.5 - half + jv;
+      const pt = projectIso(u, v, centerX, centerY, cosA, sinA, pitch);
+      placedEntries.push({ r, c, u, v, pt, occ });
     });
+    placedEntries.sort((a, b) => a.pt.y - b.pt.y || a.pt.x - b.pt.x);
+
+    placedEntries.forEach((entry, orderIdx) => {
+      const { pt, occ } = entry;
+      const isSelected = state.selectedIdx === occ.idx;
+      const ringPts = buildEllipticalRingPoints(pt.x, pt.y, 24, 12, 14);
+      tilePtsByIdx.set(occ.idx, ringPts);
+      if (isSelected) selectedTilePts = ringPts;
+
+      const leftPct = ((pt.x / svgW) * 100).toFixed(4);
+      const topPct = ((pt.y / svgH) * 100).toFixed(4);
+      const widthPct = ((PLANT_SVG_UNITS / svgW) * 100).toFixed(4);
+      const zIdx = 10 + orderIdx * 2 + (isSelected ? 1 : 0);
+      pinPositions.push({
+        idx: occ.idx,
+        item: occ.item,
+        leftPct,
+        topPct,
+        widthPct,
+        zIdx,
+        isSelected
+      });
+    });
+
+    const turfCombined = turfMarkup + water.waterfallMarkup;
 
     return {
       N,
+      plotCount,
       svgW,
       svgH,
-      shadowPts,
+      shadowPath,
       clipDefs: clipDefs.join(''),
-      wallsMarkup: wallsMarkup.join(''),
+      wallsMarkup,
       tilesMarkup: tilesMarkup.join(''),
       selectedTilePts,
       tilePtsByIdx,
-      turfMarkup: turfMarkup.join(''),
+      turfMarkup: turfCombined,
       terrainPropsMarkup: terrainPropsMarkup.join(''),
       pinPositions,
       orderedItems
@@ -2446,6 +2771,25 @@
       <stop offset="70%" stop-color="#4a2e1a"/>
       <stop offset="100%" stop-color="#2a190c"/>
     </linearGradient>
+    <linearGradient id="isoCurvedSoilGrad" x1="0" y1="0" x2="1" y2="0.25">
+      <stop offset="0%" stop-color="#6f492e"/>
+      <stop offset="28%" stop-color="#885d3d"/>
+      <stop offset="52%" stop-color="#734b2f"/>
+      <stop offset="78%" stop-color="#543620"/>
+      <stop offset="100%" stop-color="#3b2414"/>
+    </linearGradient>
+    <linearGradient id="isoCurvedTurfGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7bb932"/>
+      <stop offset="40%" stop-color="#92cf42"/>
+      <stop offset="72%" stop-color="#6ea82c"/>
+      <stop offset="100%" stop-color="#558a20"/>
+    </linearGradient>
+    <radialGradient id="isoMeadowBaseGrad" cx="38%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#bce562"/>
+      <stop offset="48%" stop-color="#98c942"/>
+      <stop offset="82%" stop-color="#77ac2f"/>
+      <stop offset="100%" stop-color="#5c8e22"/>
+    </radialGradient>
     <linearGradient id="isoPondWaterGrad" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#4cc9e0"/>
       <stop offset="55%" stop-color="#1996b8"/>
@@ -2456,9 +2800,9 @@
       <stop offset="100%" stop-color="#38b6d4" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="isoIslandShadowGrad" cx="50%" cy="50%" r="55%">
-      <stop offset="0%" stop-color="#071610" stop-opacity="0.34"/>
+      <stop offset="0%" stop-color="#071610" stop-opacity="0.38"/>
       <stop offset="70%" stop-color="#071610" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#071610" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#071610" stop-opacity="0.04"/>
     </radialGradient>
   `;
 
@@ -2466,7 +2810,7 @@
     const selStyle = geom.selectedTilePts ? '' : ' style="display:none"';
     return (
       `<defs class="iso-clip-defs">${geom.clipDefs}</defs>` +
-      `<polygon class="iso-island-shadow" points="${geom.shadowPts}" fill="url(#isoIslandShadowGrad)"/>` +
+      `<path class="iso-island-shadow" d="${geom.shadowPath}" fill="url(#isoIslandShadowGrad)"/>` +
       `<g class="iso-walls-layer">${geom.wallsMarkup}</g>` +
       `<g class="iso-tiles-layer">${geom.tilesMarkup}</g>` +
       `<g class="iso-selection-layer"><polygon class="iso-selected-tile" points="${geom.selectedTilePts}" fill="rgba(255,248,180,0.42)" stroke="#fff59d" stroke-width="2"${selStyle}/></g>` +
@@ -2865,7 +3209,7 @@
           <div class="iso-stage-summary">
             <span class="iso-summary-count">${geom.orderedItems.length}</span> ${geom.orderedItems.length === 1 ? 'tree' : 'trees'} planted
             <span class="iso-inspector-sep">·</span>
-            <span>${N}×${N} grove</span>
+            <span>${geom.plotCount} plots</span>
           </div>
           <div class="iso-toolbar-actions">
             <div class="iso-zoom-controls" role="group" aria-label="Forest zoom controls">

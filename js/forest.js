@@ -618,6 +618,7 @@
 
       history.push({
         id: safePlant.id,
+        slug: safePlant.slug || (typeof getPlantSlug === 'function' ? getPlantSlug(safePlant) : undefined),
         nepali: safePlant.nepali,
         english: safePlant.english,
         scientific: safePlant.scientific,
