@@ -1131,7 +1131,7 @@
       for (let c = 0; c < N; c++) {
         const un = (c + 0.5) / N;
         const vn = (r + 0.5) / N;
-        // Dramatic sculpted terrain with back-ridge amphitheater slope, twin hills, and a lower valley basin
+        // Continuous rolling waves of hills and valleys (no discrete stair quantization)
         const slope = (1 - (un * 0.42 + vn * 0.58)) * 0.48;
         const hill1 = 0.42 * Math.exp(-((un - 0.26) * (un - 0.26) + (vn - 0.28) * (vn - 0.28)) / 0.065);
         const hill2 = 0.36 * Math.exp(-((un - 0.78) * (un - 0.78) + (vn - 0.32) * (vn - 0.32)) / 0.055);
@@ -1142,12 +1142,11 @@
           0.12 * Math.sin((un - vn) * Math.PI * 3.0) +
           0.08 * Math.cos((un + vn) * Math.PI * 3.4 + 0.8);
         const raw = Math.max(0, Math.min(0.999, slope + hill1 + hill2 + hill3 + valley + contourWave));
-        row.push(Math.floor(raw * numLevels));
+        row.push(raw * numLevels);
       }
       levels.push(row);
     }
 
-    // Build one stepped mini pyramid for each day's group of plants
     const pondTileSet = new Set();
     ponds.forEach((pond) => {
       pond.tiles.forEach((t) => pondTileSet.add(`${t.r},${t.c}`));
@@ -1157,7 +1156,7 @@
       (st.tiles || []).forEach((t) => streamTileSet.add(`${t.r},${t.c}`));
     });
 
-    const pyramidTileSet = new Set();
+    // Raise a smooth rounded Gaussian wave mound under each day's group of plants
     if (occupiedMap && occupiedMap.size > 0) {
       const tilesByDay = new Map();
       occupiedMap.forEach((entry, key) => {
@@ -1179,60 +1178,42 @@
         if (group.length === 0) return;
         let sumR = 0;
         let sumC = 0;
-        let minLvl = numLevels;
         for (let i = 0; i < group.length; i++) {
           sumR += group[i].r;
           sumC += group[i].c;
-          minLvl = Math.min(minLvl, levels[group[i].r][group[i].c]);
         }
         const meanR = sumR / group.length;
         const meanC = sumC / group.length;
 
-        let center = group[0];
-        let bestDist = Infinity;
-        for (let i = 0; i < group.length; i++) {
-          const d = Math.hypot(group[i].r - meanR, group[i].c - meanC);
-          if (d < bestDist) {
-            bestDist = d;
-            center = group[i];
-          }
-        }
-
         let maxRing = 0;
         for (let i = 0; i < group.length; i++) {
-          const ring = Math.max(Math.abs(group[i].r - center.r), Math.abs(group[i].c - center.c));
-          if (ring > maxRing) maxRing = ring;
+          const dist = Math.hypot(group[i].r - meanR, group[i].c - meanC);
+          if (dist > maxRing) maxRing = dist;
         }
 
-        const rise = group.length === 1 ? 2 : Math.min(4, Math.max(2, maxRing + 1));
-        const topLvl = Math.min(numLevels, Math.max(rise, minLvl + rise));
-        for (let i = 0; i < group.length; i++) {
-          const t = group[i];
-          const ring = Math.max(Math.abs(t.r - center.r), Math.abs(t.c - center.c));
-          const stepLvl = Math.max(0, Math.min(numLevels, topLvl - ring));
-          levels[t.r][t.c] = stepLvl;
-          pyramidTileSet.add(t.key);
-        }
+        const sigma = group.length === 1 ? 1.15 : Math.min(3.2, Math.max(1.35, maxRing * 0.85 + 0.95));
+        const amp = group.length === 1 ? 1.35 : Math.min(2.6, Math.max(1.5, maxRing * 0.65 + 1.1));
+        const span = Math.ceil(sigma * 2.2);
+        const twoSig2 = 2 * sigma * sigma;
+        const baseR = Math.round(meanR);
+        const baseC = Math.round(meanC);
 
-        if (group.length === 1) {
-          for (let dr = -1; dr <= 1; dr++) {
-            for (let dc = -1; dc <= 1; dc++) {
-              if (dr === 0 && dc === 0) continue;
-              const rr = center.r + dr;
-              const cc = center.c + dc;
-              if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
-              const nKey = `${rr},${cc}`;
-              if (occupiedMap.has(nKey) || pondTileSet.has(nKey) || streamTileSet.has(nKey) || pyramidTileSet.has(nKey)) continue;
-              const shoulderLvl = Math.max(0, topLvl - 1);
-              if (levels[rr][cc] < shoulderLvl) levels[rr][cc] = shoulderLvl;
-              pyramidTileSet.add(nKey);
-            }
+        for (let dr = -span; dr <= span; dr++) {
+          for (let dc = -span; dc <= span; dc++) {
+            const rr = baseR + dr;
+            const cc = baseC + dc;
+            if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
+            const key = `${rr},${cc}`;
+            if (pondTileSet.has(key) || streamTileSet.has(key)) continue;
+            const d2 = (rr - meanR) * (rr - meanR) + (cc - meanC) * (cc - meanC);
+            const bump = amp * Math.exp(-d2 / twoSig2);
+            levels[rr][cc] = Math.min(numLevels, levels[rr][cc] + bump * (1 - levels[rr][cc] / (numLevels * 1.35)));
           }
         }
       });
     }
 
-    // Flatten each pond onto a shared natural terrace shelf (never on the highest peak)
+    // Flatten each pond onto a shared calm water shelf
     ponds.forEach((pond) => {
       let minLvl = numLevels - 2;
       pond.tiles.forEach((t) => {
@@ -1264,21 +1245,42 @@
 
     enforceStreamSlopes();
 
-    // Allow bolder terrace cliff drops (up to 2 levels) while keeping streams smoothly cascading
-    // and preserving crisp stepped mini pyramid silhouettes
-    const maxStepJump = N <= 5 ? 1 : 2;
+    // Smooth Laplacian passes blend ridges, mounds, and valleys into continuous soft waves
     for (let pass = 0; pass < 3; pass++) {
+      const next = levels.map((row) => row.slice());
       for (let r = 0; r < N; r++) {
         for (let c = 0; c < N; c++) {
-          const key = `${r},${c}`;
-          if (pondTileSet.has(key) || pyramidTileSet.has(key)) continue;
+          if (pondTileSet.has(`${r},${c}`)) continue;
+          let sum = levels[r][c] * 2.2;
+          let wt = 2.2;
+          if (r > 0) { sum += levels[r - 1][c]; wt += 1; }
+          if (r < N - 1) { sum += levels[r + 1][c]; wt += 1; }
+          if (c > 0) { sum += levels[r][c - 1]; wt += 1; }
+          if (c < N - 1) { sum += levels[r][c + 1]; wt += 1; }
+          if (r > 0 && c > 0) { sum += levels[r - 1][c - 1] * 0.5; wt += 0.5; }
+          if (r > 0 && c < N - 1) { sum += levels[r - 1][c + 1] * 0.5; wt += 0.5; }
+          if (r < N - 1 && c > 0) { sum += levels[r + 1][c - 1] * 0.5; wt += 0.5; }
+          if (r < N - 1 && c < N - 1) { sum += levels[r + 1][c + 1] * 0.5; wt += 0.5; }
+          next[r][c] = sum / wt;
+        }
+      }
+      for (let r = 0; r < N; r++) levels[r] = next[r];
+      enforceStreamSlopes();
+    }
+
+    // Soften steep banks around ponds and streams so every slope flows smoothly without creases
+    const maxBankSlope = 1.15;
+    for (let pass = 0; pass < 4; pass++) {
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          if (pondTileSet.has(`${r},${c}`)) continue;
           let minNb = levels[r][c];
           if (r > 0) minNb = Math.min(minNb, levels[r - 1][c]);
           if (r < N - 1) minNb = Math.min(minNb, levels[r + 1][c]);
           if (c > 0) minNb = Math.min(minNb, levels[r][c - 1]);
           if (c < N - 1) minNb = Math.min(minNb, levels[r][c + 1]);
-          if (levels[r][c] > minNb + maxStepJump) {
-            levels[r][c] = minNb + maxStepJump;
+          if (levels[r][c] > minNb + maxBankSlope) {
+            levels[r][c] = minNb + maxBankSlope;
           }
         }
       }
@@ -1288,11 +1290,29 @@
     return levels;
   }
 
-  function getTerraceGrassColor(level, isEven) {
-    const evenPalette = ['#82b434', '#8fc23b', '#9ccf44', '#a9db4d', '#b6e457', '#c2eb64', '#cef274', '#d8f784'];
-    const oddPalette = ['#73a52a', '#80b232', '#8ec03a', '#9bcc43', '#a7d64d', '#b4de59', '#c0e667', '#cbee76'];
-    const idx = Math.max(0, Math.min(evenPalette.length - 1, level));
-    return isEven ? evenPalette[idx] : oddPalette[idx];
+  function hexToRgbTuple(hex) {
+    const clean = hex.replace('#', '');
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16)
+    ];
+  }
+
+  function getTerraceGrassColor(level, isEven, slopeShade) {
+    const palette = ['#7eb031', '#8cc03a', '#9acd43', '#a7da4d', '#b5e358', '#c1ea64', '#cdf173', '#d8f784'];
+    const clamped = Math.max(0, Math.min(palette.length - 1, level));
+    const lo = Math.floor(clamped);
+    const hi = Math.min(palette.length - 1, lo + 1);
+    const frac = clamped - lo;
+    const cA = hexToRgbTuple(palette[lo]);
+    const cB = hexToRgbTuple(palette[hi]);
+    const checkerTint = isEven ? 4 : -4;
+    const shade = (slopeShade || 0) + checkerTint;
+    const r = Math.max(40, Math.min(242, Math.round(cA[0] + (cB[0] - cA[0]) * frac + shade * 0.85)));
+    const g = Math.max(60, Math.min(252, Math.round(cA[1] + (cB[1] - cA[1]) * frac + shade)));
+    const b = Math.max(20, Math.min(180, Math.round(cA[2] + (cB[2] - cA[2]) * frac + shade * 0.45)));
+    return `rgb(${r},${g},${b})`;
   }
 
   function renderTerraceStepRiser(pA, pB, topElev, botElev, isShaded, seedBase) {
@@ -1937,20 +1957,20 @@
 
   // Per-tile grass texture: soft colour patches, short blade strokes and sun-facing sheen,
   // so the checkerboard reads as a natural meadow rather than flat tiles.
-  function renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level, strokeBuf) {
+  function renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level, strokeBuf, quadPts) {
     const seed = r * 211 + c * 157 + N * 13;
     const pt = (u, v) => {
       const p = projectIso(u0 + u, v0 + v, centerX, centerY, cosA, sinA, pitch);
       return { x: p.x, y: p.y - elevPx };
     };
     let out = '';
-    // On larger groves (N >= 10), keep only the terrace elevation sheen to avoid thousands of tiny micro-nodes
+    // On larger groves (N >= 10), keep only the subtle wave sheen to avoid thousands of tiny micro-nodes
     if (N < 10) {
       for (let i = 0; i < 3; i++) {
         const p = pt(0.2 + seededRand(seed + i * 5) * 0.6, 0.2 + seededRand(seed + i * 9) * 0.6);
         const dark = seededRand(seed + i * 17) > 0.5;
         const rx = 6 + seededRand(seed + i * 3) * 9;
-        out += `<ellipse cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${(rx * pitch).toFixed(1)}" fill="${dark ? 'rgba(46,92,14,0.16)' : 'rgba(230,255,170,0.14)'}"/>`;
+        out += `<ellipse cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${(rx * pitch).toFixed(1)}" fill="${dark ? 'rgba(46,92,14,0.14)' : 'rgba(230,255,170,0.12)'}"/>`;
       }
       const strokes = 9;
       let d1 = '', d2 = '';
@@ -1969,25 +1989,26 @@
         out += `<path d="${d2}" stroke="rgba(220,250,150,0.5)" stroke-width="0.8" stroke-linecap="round" fill="none"/>`;
       }
     }
-    // Higher terraces catch a touch more sun
-    if (level > 0) {
-      const a = pt(0, 0), b = pt(1, 0), cc = pt(1, 1), dd = pt(0, 1);
-      out += `<polygon points="${a.x.toFixed(1)},${a.y.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)} ${cc.x.toFixed(1)},${cc.y.toFixed(1)} ${dd.x.toFixed(1)},${dd.y.toFixed(1)}" fill="rgba(255,250,200,${(0.03 * level).toFixed(2)})"/>`;
+    // Higher rolling crests catch a touch more sunlight (using the warped wave quad so it sits flush)
+    if (level > 0 && quadPts) {
+      out += `<polygon points="${quadPts}" fill="rgba(255,250,200,${Math.min(0.16, 0.02 * level).toFixed(3)})"/>`;
     }
     return out;
   }
 
 
   function sampleSmoothEdgeElev(u, v, steplandLevels, N, half, stepH) {
-    const c = Math.max(0, Math.min(N - 1, Math.floor(u + half)));
-    const r = Math.max(0, Math.min(N - 1, Math.floor(v + half)));
-    let sum = steplandLevels[r][c] * 2;
-    let w = 2;
-    if (r > 0) { sum += steplandLevels[r - 1][c]; w++; }
-    if (r < N - 1) { sum += steplandLevels[r + 1][c]; w++; }
-    if (c > 0) { sum += steplandLevels[r][c - 1]; w++; }
-    if (c < N - 1) { sum += steplandLevels[r][c + 1]; w++; }
-    return (sum / w) * stepH;
+    const gx = Math.max(0, Math.min(N - 1, u + half - 0.5));
+    const gy = Math.max(0, Math.min(N - 1, v + half - 0.5));
+    const c0 = Math.floor(gx);
+    const r0 = Math.floor(gy);
+    const c1 = Math.min(N - 1, c0 + 1);
+    const r1 = Math.min(N - 1, r0 + 1);
+    const tx = gx - c0;
+    const ty = gy - r0;
+    const top = steplandLevels[r0][c0] * (1 - tx) + steplandLevels[r0][c1] * tx;
+    const bot = steplandLevels[r1][c0] * (1 - tx) + steplandLevels[r1][c1] * tx;
+    return (top * (1 - ty) + bot * ty) * stepH;
   }
 
   function getPlantDayKey(item) {
@@ -2178,7 +2199,7 @@
 
   function getStaticGroveLayout(items, state) {
     const orderedItems = items.slice();
-    const layoutKey = `day-pyramid-v2:${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
+    const layoutKey = `smooth-waves-v1:${orderedItems.length}:${orderedItems.map((it) => `${it.timestamp || ''}|${it.slug || it.english || ''}|${it.minutes || 0}`).join(',')}`;
     if (state && state.cachedLayout && state.cachedLayout.key === layoutKey) {
       return state.cachedLayout;
     }
@@ -2436,6 +2457,33 @@
       { dr: 0, dc: -1, nu: -1, nv: 0, aOff: [0, 1], bOff: [0, 0] }
     ];
 
+    // Build continuous (N+1)x(N+1) corner vertex heights so tiles stitch into seamless rolling waves
+    const vertexElev = Array.from({ length: N + 1 }, () => new Array(N + 1).fill(0));
+    for (let vr = 0; vr <= N; vr++) {
+      for (let vc = 0; vc <= N; vc++) {
+        let sum = 0;
+        let cnt = 0;
+        let pondSum = 0;
+        let pondCnt = 0;
+        for (let dr = -1; dr <= 0; dr++) {
+          for (let dc = -1; dc <= 0; dc++) {
+            const rr = vr + dr;
+            const cc = vc + dc;
+            if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
+            const h = steplandLevels[rr][cc];
+            sum += h;
+            cnt++;
+            if (pondTileKeys.has(`${rr},${cc}`)) {
+              pondSum += h;
+              pondCnt++;
+            }
+          }
+        }
+        // Anchor pond rims smoothly at water level so ponds stay flat inside sloped grassy banks
+        vertexElev[vr][vc] = pondCnt > 0 ? (pondSum / pondCnt) : (cnt > 0 ? (sum / cnt) : 0);
+      }
+    }
+
     const tilesMarkup = [];
     tilesMarkup.push(`<g clip-path="url(#${topClipId})">`);
     // Subtle meadow base fill beneath clipped contour prevents any hairline antialias seam along curved edge
@@ -2450,38 +2498,26 @@
     cells.forEach(({ r, c, cu, cv, level }, orderIdx) => {
       const u0 = c - half;
       const v0 = r - half;
-      const elevPx = level * stepH;
+      const h00 = vertexElev[r][c];
+      const h10 = vertexElev[r][c + 1];
+      const h11 = vertexElev[r + 1][c + 1];
+      const h01 = vertexElev[r + 1][c];
+      const elevPx = 0.25 * (h00 + h10 + h11 + h01) * stepH;
       const b0 = projectIso(u0, v0, centerX, centerY, cosA, sinA, pitch);
       const b1 = projectIso(u0 + 1, v0, centerX, centerY, cosA, sinA, pitch);
       const b2 = projectIso(u0 + 1, v0 + 1, centerX, centerY, cosA, sinA, pitch);
       const b3 = projectIso(u0, v0 + 1, centerX, centerY, cosA, sinA, pitch);
 
-      // Original interior terrace step risers dropping down to lower adjacent terraces
-      interiorStepDirs.forEach((dir, dIdx) => {
-        const nr = r + dir.dr;
-        const nc = c + dir.dc;
-        if (nr < 0 || nr >= N || nc < 0 || nc >= N) return;
-        const nLevel = steplandLevels[nr][nc];
-        if (level <= nLevel) return;
-        const nyScreen = dir.nu * sinA + dir.nv * cosA;
-        if (nyScreen <= 0.005) return;
-        const nxScreen = dir.nu * cosA - dir.nv * sinA;
-        const eA = projectIso(u0 + dir.aOff[0], v0 + dir.aOff[1], centerX, centerY, cosA, sinA, pitch);
-        const eB = projectIso(u0 + dir.bOff[0], v0 + dir.bOff[1], centerX, centerY, cosA, sinA, pitch);
-        tilesMarkup.push(
-          renderTerraceStepRiser(eA, eB, elevPx, nLevel * stepH, nxScreen >= 0, r * 131 + c * 73 + dIdx * 19)
-        );
-      });
-
       const polyPts = [
-        `${b0.x.toFixed(1)},${(b0.y - elevPx).toFixed(1)}`,
-        `${b1.x.toFixed(1)},${(b1.y - elevPx).toFixed(1)}`,
-        `${b2.x.toFixed(1)},${(b2.y - elevPx).toFixed(1)}`,
-        `${b3.x.toFixed(1)},${(b3.y - elevPx).toFixed(1)}`
+        `${b0.x.toFixed(1)},${(b0.y - h00 * stepH).toFixed(1)}`,
+        `${b1.x.toFixed(1)},${(b1.y - h10 * stepH).toFixed(1)}`,
+        `${b2.x.toFixed(1)},${(b2.y - h11 * stepH).toFixed(1)}`,
+        `${b3.x.toFixed(1)},${(b3.y - h01 * stepH).toFixed(1)}`
       ].join(' ');
 
       const isEven = (r + c) % 2 === 0;
-      const fill = getTerraceGrassColor(level, isEven);
+      const slopeShade = Math.max(-22, Math.min(22, (h00 - h11) * 18 + (h10 - h01) * 8));
+      const fill = getTerraceGrassColor(level, isEven, slopeShade);
       const cellKey = `${r},${c}`;
       const occ = occupiedMap.get(cellKey);
       const isSelected = occ && state.selectedIdx === occ.idx;
@@ -2491,8 +2527,8 @@
       }
 
       tilesMarkup.push(
-        `<polygon points="${polyPts}" fill="${fill}" stroke="rgba(40,70,10,0.10)" stroke-width="0.6"/>` +
-        (lite ? '' : renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level, grassStrokeBuf))
+        `<polygon points="${polyPts}" fill="${fill}" stroke="${fill}" stroke-width="0.9" stroke-linejoin="round"/>` +
+        (lite ? '' : renderTileTexture(r, c, N, elevPx, u0, v0, centerX, centerY, cosA, sinA, pitch, level, grassStrokeBuf, polyPts))
       );
 
       const streamCell = streamCellMap.get(cellKey);
