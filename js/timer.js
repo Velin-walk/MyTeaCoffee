@@ -1,6 +1,7 @@
     // ============= UNIFIED MASTER TIMER & WATCH SYNC =============
     var forestFixedTimeout = null;
     var _lastSyncedElapsedSec = -1;
+    var _pendingRemoteVerify = false;
 
     function getSafeFallbackPlant() {
       const p = (typeof getSelectedPlant === 'function' ? getSelectedPlant() : null)
@@ -114,15 +115,16 @@
         if ((!isPageHidden || forceUpdate) && isForestVisible && typeof updateForestDisplay === 'function') {
           updateForestDisplay();
         }
-        if (fixedRemaining <= 0) {
+        if (fixedRemaining <= 0 && !_pendingRemoteVerify) {
           if (typeof finishForestSession === 'function') finishForestSession();
           else finishAndPlantSharedSession(false);
         }
       } else {
-        // Open Timer Mode: Once 25 minutes (1500s) is complete, catch up up to session cap (48 trees = 20h)
+        // Open Timer Mode: Only auto-plant when tab is visible and remote state is verified
+        // (prevents ghost overnight trees when a session was already stopped on another device)
         const completedCycles = Math.floor(forestOpenElapsedSeconds / 1500);
         const safeTargetCycles = Math.min(completedCycles, 48);
-        if (safeTargetCycles > forestOpenPlantedCount) {
+        if (!isPageHidden && !_pendingRemoteVerify && safeTargetCycles > forestOpenPlantedCount) {
           const plant = getSafeFallbackPlant();
 
           for (let c = forestOpenPlantedCount + 1; c <= safeTargetCycles; c++) {
@@ -160,6 +162,7 @@
       if (!isRestoring) {
         const now = Date.now();
         localStartAt = now;
+        _pendingRemoteVerify = false;
         openStartTime = now;
         forestSessionStartTime = now;
         forestOpenPlantedCount = 0;
@@ -173,6 +176,8 @@
           plantedCycles: 0
         });
       } else {
+        localStartAt = 0;
+        _pendingRemoteVerify = true;
         forestSessionStartTime = openStartTime;
         const active = readActiveFocusSession();
         if (active && typeof active.plantedCycles === 'number' && active.plantedCycles >= 0) {
@@ -237,10 +242,13 @@
       if (isForestRunning) {
         openInt = setInterval(syncSharedTimerTick, 500);
         forestTimerInterval = openInt;
+        if (isRestoring) {
+          checkRemoteState();
+        }
       }
     }
 
-    function finishAndPlantSharedSession(isAbandoned = false) {
+    function finishAndPlantSharedSession(isAbandoned = false, skipServerClear = false) {
       if (!isForestRunning && !openStartTime) return;
 
       if (openInt) clearInterval(openInt);
@@ -262,6 +270,7 @@
 
       // Reset internal states unconditionally first so timer can never get stuck
       isForestRunning = false;
+      _pendingRemoteVerify = false;
       _lastSyncedElapsedSec = -1;
       openStartTime = null;
       forestSessionStartTime = null;
@@ -276,8 +285,8 @@
         try { localStorage.removeItem('activeFocusSession'); } catch (e) {}
       }
 
-      // Clear server state so reload never resurrects old timers
-      if (typeof saveState === 'function') {
+      // Clear server state so reload never resurrects old timers (skip when already stopped/replaced remotely)
+      if (!skipServerClear && typeof saveState === 'function') {
         saveState("Open", 0);
       }
 
@@ -486,6 +495,8 @@
 
     let localStartAt = 0;           // set to Date.now() inside the start function
     function checkRemoteState() {
+      const checkedStart = openStartTime || forestSessionStartTime || 0;
+      if (!isForestRunning && !checkedStart) return;
       const base = (typeof getEffectiveWebAppUrl === 'function') ? getEffectiveWebAppUrl() : WEB_APP_URL;
       const stateUrl = (typeof buildApiUrl === 'function')
         ? buildApiUrl(base, `action=getState&_t=${Date.now()}`)
@@ -497,14 +508,26 @@
         })
         .then(props => {
           if (!props || typeof props !== 'object' || props.error) return;
+          const currentStart = openStartTime || forestSessionStartTime || 0;
+          if ((!isForestRunning && !currentStart) || currentStart !== checkedStart) return;
+
           const serverStart = parseInt(props.Open_startTime, 10) || 0;
-          if (serverStart > 0) return;
-          if (Date.now() - localStartAt < 30000) {          // still within grace period
-            saveState("Open", openStartTime || forestSessionStartTime);  // retry
+          if (serverStart > 0 && checkedStart > 0 && Math.abs(serverStart - checkedStart) <= 5000) {
+            // Confirmed this exact session is still running on the server
+            if (_pendingRemoteVerify) {
+              _pendingRemoteVerify = false;
+              syncSharedTimerTick(true);
+            }
             return;
           }
-          // genuinely stopped elsewhere
-          if (isForestRunning) finishAndPlantSharedSession(true); else stopOpen();
+          if (serverStart === 0 && localStartAt > 0 && Date.now() - localStartAt < 30000) {
+            // Still within initial start grace period
+            saveState("Open", checkedStart);
+            return;
+          }
+          // Genuinely stopped elsewhere or replaced by a newer session on another device
+          _pendingRemoteVerify = false;
+          finishAndPlantSharedSession(true, true);
         }).catch(() => {});
     }
 
@@ -516,8 +539,12 @@
     }, 10000);
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        if ((typeof isForestRunning !== 'undefined' && isForestRunning) || (typeof openStartTime !== 'undefined' && openStartTime)) {
+      const hasActive = (typeof isForestRunning !== 'undefined' && isForestRunning) || (typeof openStartTime !== 'undefined' && openStartTime);
+      if (document.hidden) {
+        if (hasActive) _pendingRemoteVerify = true;
+      } else {
+        if (hasActive) {
+          _pendingRemoteVerify = true;
           syncSharedTimerTick(true);
           checkRemoteState();
         }

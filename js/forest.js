@@ -26,6 +26,8 @@
     let currentCatalogCategory = 'all';
 
     let forestFixedTimeout = null;
+    let _forestPendingRemoteVerify = false;
+    let _forestLocalStartAt = 0;
 
     function clearFixedTimerTimeout() {
       if (forestFixedTimeout) {
@@ -57,11 +59,12 @@
     function syncForestTimer() {
       if (!isSessionActive) return;
       const now = Date.now();
+      const isPageHidden = typeof document !== 'undefined' && document.hidden;
       if (timerMode === 'open') {
         openElapsedSecs = Math.max(0, Math.floor((now - sessionStartTime) / 1000));
         const completedCycles = Math.floor(openElapsedSecs / 1500);
         const safeTargetCycles = Math.min(completedCycles, 48);
-        if (safeTargetCycles > openPlantedCycles) {
+        if (!isPageHidden && !_forestPendingRemoteVerify && safeTargetCycles > openPlantedCycles) {
           const plant = getCurrentPlant();
           for (let c = openPlantedCycles + 1; c <= safeTargetCycles; c++) {
             saveForestRecord(plant, 25, true, 'mature', 100, sessionStartTime + (c * 1500 * 1000));
@@ -80,10 +83,74 @@
         const remaining = Math.max(0, Math.round((sessionTargetEndTime - now) / 1000));
         timerRemainingSecs = remaining;
         renderTimerDisplay();
-        if (remaining <= 0) {
+        if (remaining <= 0 && !_forestPendingRemoteVerify) {
           completeForestSession();
         }
       }
+    }
+
+    function stopLocalForestSessionForRemote() {
+      if (!isSessionActive) return;
+      if (sessionTimerInterval) clearInterval(sessionTimerInterval);
+      clearFixedTimerTimeout();
+      sessionTimerInterval = null;
+      isSessionActive = false;
+      _forestPendingRemoteVerify = false;
+      sessionStartTime = null;
+      sessionTargetEndTime = null;
+      openElapsedSecs = 0;
+      openPlantedCycles = 0;
+      if (typeof safeStorageRemove === 'function') safeStorageRemove('activeFocusSession');
+      else try { localStorage.removeItem('activeFocusSession'); } catch (e) {}
+
+      const btnStart = document.getElementById('btnStartForestSession');
+      const btnCompleteOpen = document.getElementById('btnCompleteOpenSession');
+      const btnGiveUp = document.getElementById('btnGiveUpForestSession');
+      const pillRow = document.getElementById('forestDurationRow');
+      const modeSwitcher = document.querySelector('.timer-mode-switcher');
+      if (btnStart) btnStart.style.display = 'inline-flex';
+      if (btnCompleteOpen) btnCompleteOpen.style.display = 'none';
+      if (btnGiveUp) btnGiveUp.style.display = 'none';
+      if (pillRow) pillRow.style.opacity = '1';
+      if (modeSwitcher) modeSwitcher.style.opacity = '1';
+      renderTimerDisplay(false);
+      renderForestPlots();
+    }
+
+    function verifyForestRemoteState(props) {
+      if (!isSessionActive || !props || typeof props !== 'object' || props.error) return;
+      const checkedStart = sessionStartTime || 0;
+      const serverStart = parseInt(props.Open_startTime, 10) || 0;
+      if (serverStart > 0 && checkedStart > 0 && Math.abs(serverStart - checkedStart) <= 5000) {
+        if (_forestPendingRemoteVerify) {
+          _forestPendingRemoteVerify = false;
+          syncForestTimer();
+        }
+        return;
+      }
+      if (serverStart === 0 && _forestLocalStartAt > 0 && Date.now() - _forestLocalStartAt < 30000) {
+        return;
+      }
+      stopLocalForestSessionForRemote();
+    }
+
+    function checkForestRemoteState() {
+      if (!isSessionActive || !sessionStartTime) return;
+      const checkedStart = sessionStartTime;
+      const apiBase = (typeof getEffectiveWebAppUrl === 'function') ? getEffectiveWebAppUrl() : WEB_APP_URL;
+      const stateUrl = (typeof buildApiUrl === 'function')
+        ? buildApiUrl(apiBase, `action=getState&_t=${Date.now()}`)
+        : `${apiBase}${apiBase.indexOf('?') === -1 ? '?' : '&'}action=getState&_t=${Date.now()}`;
+      fetch(stateUrl)
+        .then(res => {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(props => {
+          if (!isSessionActive || sessionStartTime !== checkedStart) return;
+          verifyForestRemoteState(props);
+        })
+        .catch(() => {});
     }
 
     function getCurrentPlant() {
@@ -306,6 +373,8 @@
       clearFixedTimerTimeout();
       if (!isResuming) {
         sessionStartTime = Date.now();
+        _forestLocalStartAt = sessionStartTime;
+        _forestPendingRemoteVerify = false;
         openPlantedCycles = 0;
         writeActiveSessionSafe({
           startTime: sessionStartTime,
@@ -314,6 +383,8 @@
           plantedCycles: 0
         });
       } else {
+        _forestLocalStartAt = 0;
+        _forestPendingRemoteVerify = true;
         const active = readActiveSessionSafe();
         if (active && typeof active.plantedCycles === 'number' && active.plantedCycles >= 0) {
           openPlantedCycles = active.plantedCycles;
@@ -960,6 +1031,7 @@
               selectedPlantId = syncedPlant.id;
             }
           }
+          verifyForestRemoteState(props);
         })
         .catch(() => null)
         .finally(() => {
@@ -1017,20 +1089,35 @@
       }
     });
 
+    // Cross-device remote stop check every 10s while active
+    setInterval(() => {
+      if (isSessionActive) {
+        checkForestRemoteState();
+      }
+    }, 10000);
+
     // Synchronize timer immediately when returning from other apps or tabs
     document.addEventListener('visibilitychange', () => {
-      if (isSessionActive && !document.hidden) {
+      if (document.hidden) {
+        if (isSessionActive) _forestPendingRemoteVerify = true;
+      } else if (isSessionActive) {
+        _forestPendingRemoteVerify = true;
         syncForestTimer();
+        checkForestRemoteState();
       }
     });
     window.addEventListener('focus', () => {
       if (isSessionActive) {
+        _forestPendingRemoteVerify = true;
         syncForestTimer();
+        checkForestRemoteState();
       }
     });
     window.addEventListener('pageshow', () => {
       if (isSessionActive) {
+        _forestPendingRemoteVerify = true;
         syncForestTimer();
+        checkForestRemoteState();
       }
     });
 

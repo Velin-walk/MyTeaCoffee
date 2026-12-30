@@ -583,14 +583,14 @@ function renderActiveHoursCards(dayGroups) {
           const canvas = amPanels[i].querySelector('.active-hours-panel-canvas');
           if (canvas && canvas.clientWidth >= 30) {
             d.drawnAM = true;
-            drawSinglePanel(canvas, d.activeSessions, d.isShadowActive, 0, 12);
+            drawSinglePanel(canvas, d.activeSessions, d.isShadowActive, 0, 14);
           }
         }
         if (!d.drawnPM && pmPanels[i]) {
           const canvas = pmPanels[i].querySelector('.active-hours-panel-canvas');
           if (canvas && canvas.clientWidth >= 30) {
             d.drawnPM = true;
-            drawSinglePanel(canvas, d.activeSessions, d.isShadowActive, 12, 24);
+            drawSinglePanel(canvas, d.activeSessions, d.isShadowActive, 14, 24);
           }
         }
       }
