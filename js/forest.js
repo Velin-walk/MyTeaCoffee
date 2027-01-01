@@ -120,15 +120,11 @@
     function verifyForestRemoteState(props) {
       if (!isSessionActive || !props || typeof props !== 'object' || props.error) return;
       const checkedStart = sessionStartTime || 0;
-      const serverStart = parseInt(props.Open_startTime, 10) || 0;
-      if (serverStart > 0 && checkedStart > 0 && Math.abs(serverStart - checkedStart) <= 5000) {
+      if (reconcileTimerState(props, checkedStart) !== 'stopped') {
         if (_forestPendingRemoteVerify) {
           _forestPendingRemoteVerify = false;
           syncForestTimer();
         }
-        return;
-      }
-      if (serverStart === 0 && _forestLocalStartAt > 0 && Date.now() - _forestLocalStartAt < 30000) {
         return;
       }
       stopLocalForestSessionForRemote();
@@ -150,7 +146,10 @@
           if (!isSessionActive || sessionStartTime !== checkedStart) return;
           verifyForestRemoteState(props);
         })
-        .catch(() => {});
+        .catch(() => {
+          const local = readActiveSessionSafe();
+          if (local && local.startTime === checkedStart && !local.synced) _forestPendingRemoteVerify = false;
+        });
     }
 
     function getCurrentPlant() {
@@ -382,6 +381,9 @@
           durationMinutes: timerDurationMins,
           plantedCycles: 0
         });
+        if (typeof publishTimerState === 'function') {
+          publishTimerState(sessionStartTime, timerMode === 'fixed' ? timerDurationMins : null);
+        }
       } else {
         _forestLocalStartAt = 0;
         _forestPendingRemoteVerify = true;
@@ -517,6 +519,9 @@
         sessionTargetEndTime = null;
         openPlantedCycles = 0;
         try { localStorage.removeItem('activeFocusSession'); } catch (e) {}
+        if (typeof publishTimerState === 'function') {
+          publishTimerState(0, null);
+        }
 
         renderTimerDisplay(true);
 
@@ -595,7 +600,7 @@
 
       // Send to original source so all charts are populated and saved
       const logDuration = `${Math.floor(studiedMinutes / 60).toString().padStart(2, '0')}:${(studiedMinutes % 60).toString().padStart(2, '0')}:00`;
-      logData("Forest", logDuration, timerDurationMins || "N/A", plant.nepali);
+      logData("Forest", logDuration, timerDurationMins || "N/A", plant.nepali, completedStart + (timerTotalSecs * 1000));
 
       playSuccessChime();
       renderTimerDisplay(false);

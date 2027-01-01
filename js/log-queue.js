@@ -70,6 +70,7 @@
       target: item.target !== undefined && item.target !== null ? item.target : 'N/A',
       plant: item.plant || undefined,
       timestamp: ts,
+      endedAt: typeof item.endedAt === 'number' ? item.endedAt : ts,
       attempts: typeof item.attempts === 'number' ? item.attempts : 0,
       nextRetryAt: typeof item.nextRetryAt === 'number' ? item.nextRetryAt : 0,
       failedPermanent: Boolean(item.failedPermanent),
@@ -182,7 +183,8 @@
           type: item.type,
           duration: item.duration,
           target: item.target,
-          timestamp: item.timestamp
+          timestamp: item.timestamp,
+          endedAt: item.endedAt
         };
         if (item.plant) payload.plant = item.plant;
 
@@ -251,7 +253,7 @@
     });
   }
 
-  function logData(type, duration, target, plant) {
+  function logData(type, duration, target, plant, endedAt) {
     var ts = nextUniqueTimestamp();
     var entry = ensureEntryShape({
       id: 'log_' + ts + '_' + Math.random().toString(36).slice(2, 6),
@@ -260,6 +262,7 @@
       target: target,
       plant: plant || undefined,
       timestamp: ts,
+      endedAt: endedAt,
       attempts: 0,
       nextRetryAt: 0,
       failedPermanent: false
@@ -273,6 +276,55 @@
     });
   }
 
+  // ----- Running-timer sync -----
+  function readSession() {
+    try { return JSON.parse(root.localStorage.getItem('activeFocusSession')); } catch (e) { return null; }
+  }
+
+  // Remember that the server has seen this session
+  function markSynced(startTime) {
+    var s = readSession();
+    if (!s || s.startTime !== startTime || s.synced) return;
+    s.synced = true;
+    try { root.localStorage.setItem('activeFocusSession', JSON.stringify(s)); } catch (e) {}
+  }
+
+  function publishTimerState(startTime, targetDuration) {
+    if (typeof root.invalidateBackendFetchCache === 'function') {
+      root.invalidateBackendFetchCache('action=getState');
+    }
+    return fetch(resolveApiUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'saveState', type: 'Open', startTime: startTime, targetDuration: targetDuration }),
+      keepalive: true
+    }).then(function (r) { return r.text(); }).then(function (t) {
+      if (/^State Saved/.test(t)) markSynced(startTime);
+    }).catch(function () {});
+  }
+
+  // 'same' = server agrees, 'unsynced' = server never got it (keep it), 'stopped' = ended/replaced elsewhere
+  function reconcileTimerState(props, startTime) {
+    var serverStart = parseInt(props.Open_startTime, 10) || 0;
+    if (serverStart && Math.abs(serverStart - startTime) <= 5000) {
+      markSynced(startTime);
+      return 'same';
+    }
+    var s = readSession();
+    if (s && s.startTime === startTime && !s.synced) {
+      if (serverStart > startTime + 5000) {
+        return 'stopped';
+      }
+      if (serverStart < startTime) {
+        publishTimerState(startTime, s.mode === 'fixed' ? s.durationMinutes : null);
+      }
+      return 'unsynced';
+    }
+    return 'stopped';
+  }
+
+  root.publishTimerState = publishTimerState;
+  root.reconcileTimerState = reconcileTimerState;
   root.flushPendingStudyLogs = flushPendingStudyLogs;
   root.logData = logData;
 

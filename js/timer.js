@@ -166,15 +166,17 @@
         openStartTime = now;
         forestSessionStartTime = now;
         forestOpenPlantedCount = 0;
-        if (typeof saveState === 'function') {
-          saveState("Open", now, forestTimerMode === 'fixed' ? forestDurationMinutes : null);
-        }
         writeActiveFocusSession({
           startTime: now,
           mode: forestTimerMode,
           durationMinutes: forestDurationMinutes,
           plantedCycles: 0
         });
+        if (typeof publishTimerState === 'function') {
+          publishTimerState(now, forestTimerMode === 'fixed' ? forestDurationMinutes : null);
+        } else if (typeof saveState === 'function') {
+          saveState("Open", now, forestTimerMode === 'fixed' ? forestDurationMinutes : null);
+        }
       } else {
         localStartAt = 0;
         _pendingRemoteVerify = true;
@@ -363,7 +365,7 @@
           }
           const logDuration = (typeof fmt === 'function') ? fmt(loggedSecs, true) : `${Math.floor(studiedMinutes / 60).toString().padStart(2, '0')}:${(studiedMinutes % 60).toString().padStart(2, '0')}:00`;
           if (typeof logData === 'function') {
-            logData("Forest", logDuration, forestDurationMinutes || "N/A", plant.nepali);
+            logData("Forest", logDuration, forestDurationMinutes || "N/A", plant.nepali, startTime + (loggedSecs * 1000));
           }
         }
 
@@ -511,24 +513,21 @@
           const currentStart = openStartTime || forestSessionStartTime || 0;
           if ((!isForestRunning && !currentStart) || currentStart !== checkedStart) return;
 
-          const serverStart = parseInt(props.Open_startTime, 10) || 0;
-          if (serverStart > 0 && checkedStart > 0 && Math.abs(serverStart - checkedStart) <= 5000) {
-            // Confirmed this exact session is still running on the server
+          if (typeof reconcileTimerState === 'function' ? reconcileTimerState(props, checkedStart) !== 'stopped' : (parseInt(props.Open_startTime, 10) > 0 && Math.abs((parseInt(props.Open_startTime, 10) || 0) - checkedStart) <= 5000)) {
             if (_pendingRemoteVerify) {
               _pendingRemoteVerify = false;
               syncSharedTimerTick(true);
             }
             return;
           }
-          if (serverStart === 0 && localStartAt > 0 && Date.now() - localStartAt < 30000) {
-            // Still within initial start grace period
-            saveState("Open", checkedStart);
-            return;
-          }
-          // Genuinely stopped elsewhere or replaced by a newer session on another device
+          // Stopped or replaced on another device
           _pendingRemoteVerify = false;
           finishAndPlantSharedSession(true, true);
-        }).catch(() => {});
+        }).catch(() => {
+          // Offline: a session the server never saw can't have been stopped elsewhere
+          const local = readActiveFocusSession();
+          if (local && local.startTime === checkedStart && !local.synced) _pendingRemoteVerify = false;
+        });
     }
 
     // Cross-Device Sync: Check server state every 10 seconds and on visibility change to detect if timer was stopped on phone/another device

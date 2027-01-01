@@ -482,7 +482,11 @@ function doPost(e) {
       }
       const decimalHours = h + (m / 60) + (s / 3600);
 
-      const now = new Date();
+      // Use when the session ended on the device, not when the upload arrived
+      const nowMs = Date.now();
+      const sentMs = Number(params.endedAt || params.timestamp);
+      const endedMs = (sentMs > 1600000000000 && sentMs <= nowMs + 300000) ? sentMs : nowMs;
+      const now = new Date(endedMs);
       const [H, M, S] = Utilities.formatDate(now, tz, "H:m:s").split(":").map(Number);
       const timeDecimal = H + (M / 60) + (S / 3600);
 
@@ -508,8 +512,12 @@ function doPost(e) {
       cache.put("log_" + rowSessionId, "1", 21600);
       cache.remove("CACHE_DATA_" + getTodayStr(tz));
 
-      props.deleteProperty(sessionType + "_startTime");
-      props.deleteProperty(sessionType + "_targetDuration");
+      // Clear the running timer only if it is the one this log belongs to
+      const runningStart = Number(props.getProperty("Open_startTime"));
+      if (runningStart > 0 && runningStart >= endedMs - decimalHours * 3600000 - 60000 && runningStart <= endedMs) {
+        props.deleteProperty("Open_startTime");
+        props.deleteProperty("Open_targetDuration");
+      }
       return ContentService.createTextOutput("Success").setMimeType(ContentService.MimeType.TEXT);
     } finally {
       lock.releaseLock();
@@ -1063,6 +1071,46 @@ function cleanupLogsSheet() {
     fixedDates,
     backfilledIds
   );
+}
+
+/**
+ * One-time repair for rows stamped with their upload time.
+ * Column H (Session ID) holds the device time in epoch ms.
+ * Run previewTimestampRepair first, then repairTimestamps.
+ */
+function previewTimestampRepair() { repairRows_(true); }
+function repairTimestamps() { repairRows_(false); }
+
+function repairRows_(dryRun) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName('Logs');
+    if (!sheet || sheet.getLastRow() < 2) return;
+    const tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone();
+    const data = sheet.getDataRange().getValues();
+    const col = getColMap(data[0]);
+    if (!dryRun) sheet.copyTo(ss).setName('Logs_before_repair_' + Date.now());
+    let count = 0;
+    for (let i = 1; i < data.length; i++) {
+      const sid = String(data[i][col.sessionId] || '').trim();
+      const rowDate = parseDateCell(data[i][col.date]);
+      if (!/^\d{13}$/.test(sid) || !rowDate) continue;
+      const real = new Date(Number(sid));
+      if (rowDate.getTime() - real.getTime() <= 300000) continue;
+      const [H, M, S] = Utilities.formatDate(real, tz, "H:m:s").split(":").map(Number);
+      Logger.log('Row %s: %s -> %s', i + 1, rowDate, real);
+      count++;
+      if (dryRun) continue;
+      sheet.getRange(i + 1, col.date + 1).setValue(real);
+      sheet.getRange(i + 1, col.endHour + 1).setValue(Number((H + M / 60 + S / 3600).toFixed(4)));
+    }
+    CacheService.getUserCache().remove("CACHE_DATA_" + getTodayStr(tz));
+    Logger.log('%s row(s) %s', count, dryRun ? 'would change' : 'changed');
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 
