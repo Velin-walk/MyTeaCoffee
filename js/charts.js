@@ -505,7 +505,255 @@ async function loadMultiDaySessionsTimeline(daysCount = timelineDaysToLoad) {
     });
   }
 
-  renderMultiDaySessionsTimeline(finalDays);
+  _dailyFocusMap = localMap;
+  _dailyFocusDefaultDays = finalDays;
+  renderDailyFocusHoursChart(localMap);
+
+  if (_dailyFocusSelectedKey && localMap[_dailyFocusSelectedKey]) {
+    renderMultiDaySessionsTimeline([localMap[_dailyFocusSelectedKey]]);
+  } else {
+    renderMultiDaySessionsTimeline(finalDays);
+  }
+}
+
+var _dailyFocusMap = null;
+var _dailyFocusDefaultDays = [];
+var _dailyFocusSelectedKey = null;
+var _dailyFocusSeries = [];
+
+function _formatDfhShortDate(dateKey) {
+  const parts = String(dateKey || '').split('-').map(Number);
+  if (parts.length !== 3) return dateKey;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+  return `${d.getDate()} ${months[d.getMonth()] || ''}`;
+}
+
+function _formatDfhFullDate(dateKey) {
+  const parts = String(dateKey || '').split('-').map(Number);
+  if (parts.length !== 3) return dateKey;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+  return `${d.getDate()} ${months[d.getMonth()] || ''} ${d.getFullYear()}`;
+}
+
+function _roundedTopBarPath(x, y, w, h, r) {
+  if (h <= 0 || w <= 0) return '';
+  const rad = Math.max(0, Math.min(r, w / 2, h));
+  const yBot = y + h;
+  return `M${x.toFixed(2)},${yBot.toFixed(2)} L${x.toFixed(2)},${(y + rad).toFixed(2)} Q${x.toFixed(2)},${y.toFixed(2)} ${(x + rad).toFixed(2)},${y.toFixed(2)} L${(x + w - rad).toFixed(2)},${y.toFixed(2)} Q${x + w},${y.toFixed(2)} ${(x + w).toFixed(2)},${(y + rad).toFixed(2)} L${(x + w).toFixed(2)},${yBot.toFixed(2)} Z`;
+}
+
+function renderDailyFocusHoursChart(localMap) {
+  const container = document.getElementById('dailyFocusHoursChart');
+  const avgDayEl = document.getElementById('dfhAvgActiveDay');
+  const avgSessEl = document.getElementById('dfhAvgSession');
+  const subtitleEl = document.getElementById('dfhSubtitle');
+  if (!container) return;
+
+  const map = localMap || _dailyFocusMap || {};
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const toKey = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  const todayKey = toKey(todayStart);
+
+  // Collect active date range (up to 150 days back for crisp readability)
+  const activeKeys = Object.keys(map).filter(k => {
+    const entry = map[k];
+    return entry && ((entry.totalHours || 0) > 0 || (Array.isArray(entry.sessions) && entry.sessions.length > 0));
+  }).sort();
+
+  let startDate;
+  if (activeKeys.length > 0) {
+    const firstParts = activeKeys[0].split('-').map(Number);
+    startDate = new Date(firstParts[0], firstParts[1] - 1, firstParts[2]);
+    const maxStart = new Date(todayStart);
+    maxStart.setDate(todayStart.getDate() - 149);
+    if (startDate < maxStart) startDate = maxStart;
+  } else {
+    startDate = new Date(todayStart);
+    startDate.setDate(todayStart.getDate() - 29);
+  }
+
+  const series = [];
+  let sumHrs = 0;
+  let activeDays = 0;
+  let totalSessions = 0;
+  let peakHrs = 0;
+
+  for (let dt = new Date(startDate); dt <= todayStart; dt.setDate(dt.getDate() + 1)) {
+    const key = toKey(dt);
+    const raw = map[key];
+    const merged = raw
+      ? ((typeof mergeContinuousSessions === 'function') ? mergeContinuousSessions(raw.sessions || []) : (raw.sessions || []))
+      : [];
+    let hrs = 0;
+    merged.forEach(s => { hrs += (s && typeof s.hrs === 'number' ? s.hrs : 0); });
+    const sessCount = merged.length;
+    if (hrs > 0.005) {
+      sumHrs += hrs;
+      activeDays++;
+      totalSessions += sessCount;
+      if (hrs > peakHrs) peakHrs = hrs;
+    }
+    series.push({
+      dateKey: key,
+      hrs,
+      sessCount,
+      shortDate: _formatDfhShortDate(key),
+      fullDate: _formatDfhFullDate(key)
+    });
+  }
+  _dailyFocusSeries = series;
+
+  const avgActive = activeDays > 0 ? (sumHrs / activeDays) : 0;
+  const avgSessionMin = totalSessions > 0 ? Math.round((sumHrs * 60) / totalSessions) : 0;
+  if (avgDayEl) avgDayEl.textContent = `${avgActive.toFixed(1)} hrs`;
+  if (avgSessEl) avgSessEl.textContent = `${avgSessionMin} min`;
+  if (subtitleEl) {
+    subtitleEl.textContent = (_dailyFocusSelectedKey && map[_dailyFocusSelectedKey])
+      ? `Filtered to ${_formatDfhFullDate(_dailyFocusSelectedKey)} · Click the bar again to show all days`
+      : 'Click any day bar to filter the session log below';
+  }
+
+  const rawW = container.clientWidth || 920;
+  const n = Math.max(1, series.length);
+  const padLeft = 36;
+  const padRight = 14;
+  const padTop = 18;
+  const padBottom = 26;
+  const minChartW = Math.max(rawW, padLeft + padRight + n * 5);
+  const chartW = minChartW;
+  const chartH = 220;
+  const plotW = chartW - padLeft - padRight;
+  const plotH = chartH - padTop - padBottom;
+
+  const yMax = Math.max(10, Math.ceil(peakHrs / 2) * 2);
+  const yStep = yMax <= 12 ? 2 : 4;
+
+  let gridSvg = '';
+  for (let yVal = 0; yVal <= yMax; yVal += yStep) {
+    const yy = padTop + plotH - (yVal / yMax) * plotH;
+    gridSvg += `<line class="dfh-gridline" x1="${padLeft}" y1="${yy.toFixed(1)}" x2="${chartW - padRight}" y2="${yy.toFixed(1)}"/>`;
+    gridSvg += `<text class="dfh-axis-label" x="${padLeft - 8}" y="${(yy + 4).toFixed(1)}" text-anchor="end">${yVal}h</text>`;
+  }
+
+  const slotW = plotW / n;
+  const barW = Math.max(2.5, Math.min(18, slotW * 0.72));
+  const barR = Math.min(barW / 2, 5);
+  const baseY = padTop + plotH;
+
+  let barsSvg = '';
+  let hitsSvg = '';
+  const hasFilter = Boolean(_dailyFocusSelectedKey);
+  series.forEach((pt, idx) => {
+    const cx = padLeft + (idx + 0.5) * slotW;
+    const x = cx - barW / 2;
+    const rawH = pt.hrs > 0 ? (pt.hrs / yMax) * plotH : 0;
+    const barH = pt.hrs > 0.005 ? Math.max(2.5, rawH) : 0;
+    const y = baseY - barH;
+    const isSel = _dailyFocusSelectedKey === pt.dateKey;
+    const cls = `dfh-bar${isSel ? ' is-selected' : (hasFilter ? ' is-dimmed' : '')}`;
+    if (barH > 0) {
+      barsSvg += `<path class="${cls}" data-idx="${idx}" d="${_roundedTopBarPath(x, y, barW, barH, barR)}"/>`;
+    }
+    hitsSvg += `<rect class="dfh-bar-hit" x="${(cx - slotW / 2).toFixed(2)}" y="${padTop}" width="${slotW.toFixed(2)}" height="${plotH + 4}" data-idx="${idx}" data-date="${pt.dateKey}" data-cx="${cx.toFixed(2)}" data-top="${(barH > 0 ? y : baseY - 6).toFixed(2)}"/>`;
+  });
+
+  // Evenly spaced X-axis date ticks (~1 per 7–14 days depending on span/width)
+  const maxTicks = Math.max(4, Math.min(12, Math.floor(plotW / 76)));
+  const tickEvery = Math.max(1, Math.ceil(n / maxTicks));
+  let ticksSvg = '';
+  for (let idx = 0; idx < n; idx += tickEvery) {
+    if (idx > n - 1) break;
+    const cx = padLeft + (idx + 0.5) * slotW;
+    ticksSvg += `<text class="dfh-axis-label" x="${cx.toFixed(1)}" y="${chartH - 6}" text-anchor="middle">${series[idx].shortDate}</text>`;
+  }
+
+  container.innerHTML = `
+    <svg class="dfh-svg" viewBox="0 0 ${chartW} ${chartH}" width="${chartW}" height="${chartH}" role="img" aria-label="Daily focus hours bar chart">
+      ${gridSvg}
+      ${barsSvg}
+      ${ticksSvg}
+      ${hitsSvg}
+    </svg>
+    <div class="dfh-tooltip" id="dfhTooltip" aria-hidden="true"></div>`;
+
+  const tooltip = container.querySelector('#dfhTooltip');
+  const hits = container.querySelectorAll('.dfh-bar-hit');
+  hits.forEach(hit => {
+    const idx = Number(hit.getAttribute('data-idx'));
+    const dateKey = hit.getAttribute('data-date');
+    const pt = series[idx];
+    if (!pt) return;
+    const showTip = () => {
+      if (!tooltip) return;
+      const bar = container.querySelector(`.dfh-bar[data-idx="${idx}"]`);
+      if (bar) bar.style.fill = '#3d9387';
+      const hrsText = pt.hrs >= 0.05 ? pt.hrs.toFixed(1) : (pt.hrs > 0 ? pt.hrs.toFixed(2) : '0.0');
+      tooltip.innerHTML = `<div class="dfh-tooltip-date">${pt.fullDate}</div><div class="dfh-tooltip-meta">${hrsText} hrs &middot; ${pt.sessCount} session${pt.sessCount === 1 ? '' : 's'}</div>`;
+      const cx = parseFloat(hit.getAttribute('data-cx')) || 0;
+      const topY = parseFloat(hit.getAttribute('data-top')) || padTop;
+      const svgEl = container.querySelector('svg');
+      const scaleX = svgEl ? (svgEl.getBoundingClientRect().width / chartW) : 1;
+      const scaleY = svgEl ? (svgEl.getBoundingClientRect().height / chartH) : 1;
+      const px = Math.max(76, Math.min(container.scrollWidth - 76, cx * scaleX));
+      const py = Math.max(46, topY * scaleY - 8);
+      tooltip.style.left = `${px.toFixed(1)}px`;
+      tooltip.style.top = `${py.toFixed(1)}px`;
+      tooltip.classList.add('is-visible');
+    };
+    const hideTip = () => {
+      const bar = container.querySelector(`.dfh-bar[data-idx="${idx}"]`);
+      if (bar) bar.style.fill = '';
+      if (tooltip) tooltip.classList.remove('is-visible');
+    };
+    hit.addEventListener('mouseenter', showTip);
+    hit.addEventListener('mouseleave', hideTip);
+    hit.addEventListener('click', () => {
+      toggleDailyFocusDayFilter(dateKey);
+    });
+  });
+
+  if (chartW > rawW) {
+    container.scrollLeft = container.scrollWidth;
+  }
+
+  if (!container._dfhResizeObserved && typeof ResizeObserver !== 'undefined') {
+    container._dfhResizeObserved = true;
+    let lastW = rawW;
+    const ro = new ResizeObserver(() => {
+      const nw = Math.round(container.clientWidth || 0);
+      if (nw >= 120 && Math.abs(nw - lastW) > 16) {
+        lastW = nw;
+        if (_dailyFocusMap) renderDailyFocusHoursChart(_dailyFocusMap);
+      }
+    });
+    ro.observe(container);
+  }
+}
+
+function toggleDailyFocusDayFilter(dateKey) {
+  if (!dateKey) return;
+  _dailyFocusSelectedKey = (_dailyFocusSelectedKey === dateKey) ? null : dateKey;
+  if (_dailyFocusMap) {
+    renderDailyFocusHoursChart(_dailyFocusMap);
+  }
+  if (_dailyFocusSelectedKey && _dailyFocusMap && _dailyFocusMap[_dailyFocusSelectedKey]) {
+    renderMultiDaySessionsTimeline([_dailyFocusMap[_dailyFocusSelectedKey]]);
+  } else if (_dailyFocusSelectedKey) {
+    const parts = _dailyFocusSelectedKey.split('-').map(Number);
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    renderMultiDaySessionsTimeline([{
+      dateKey: _dailyFocusSelectedKey,
+      displayDate: dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+      dayOfWeek: dt.toLocaleDateString('en-US', { weekday: 'short' }),
+      totalHours: 0,
+      sessions: []
+    }]);
+  } else {
+    renderMultiDaySessionsTimeline(_dailyFocusDefaultDays);
+  }
 }
 
 function loadMoreTimelineMonths() {
@@ -716,6 +964,8 @@ function hideTimelineTooltip() {
 window.loadMultiDaySessionsTimeline = loadMultiDaySessionsTimeline;
 window.loadMoreTimelineMonths = loadMoreTimelineMonths;
 window.renderMultiDaySessionsTimeline = renderMultiDaySessionsTimeline;
+window.renderDailyFocusHoursChart = renderDailyFocusHoursChart;
+window.toggleDailyFocusDayFilter = toggleDailyFocusDayFilter;
 window.showTimelineTooltip = showTimelineTooltip;
 window.moveTimelineTooltip = moveTimelineTooltip;
 window.hideTimelineTooltip = hideTimelineTooltip;
