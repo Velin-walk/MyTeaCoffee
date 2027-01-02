@@ -794,14 +794,14 @@ function renderMultiDaySessionsTimeline(days) {
   });
 
   const barPalettes = [
-    'linear-gradient(135deg, #4285f4, #2a75eb)',
-    'linear-gradient(135deg, #34a853, #2e9649)',
-    'linear-gradient(135deg, #fbbc05, #e0a300)',
-    'linear-gradient(135deg, #ea4335, #d93025)',
-    'linear-gradient(135deg, #9b59b6, #8e44ad)',
-    'linear-gradient(135deg, #00acc1, #0097a7)',
-    'linear-gradient(135deg, #ff7043, #f4511e)',
-    'linear-gradient(135deg, #16a085, #1abc9c)'
+    '#4285f4',
+    '#34a853',
+    '#fbbc05',
+    '#ea4335',
+    '#9b59b6',
+    '#00acc1',
+    '#ff7043',
+    '#16a085'
   ];
 
   let rowsHtml = '';
@@ -833,16 +833,12 @@ function renderMultiDaySessionsTimeline(days) {
     activeSessions.forEach((s, sIdx) => {
       const leftPct = Math.max(0, Math.min(99.5, (s.start / 24) * 100));
       const widthPct = Math.max(0.7, Math.min(100 - leftPct, (s.hrs / 24) * 100));
-      const bgGrad = isDayShadow
-        ? 'linear-gradient(135deg, rgba(66, 133, 244, 0.45), rgba(42, 117, 235, 0.45))'
+      const bgColor = isDayShadow
+        ? '#9aa0a6'
         : barPalettes[sIdx % barPalettes.length];
       const mins = Math.round(s.hrs * 60);
       const durationStr = (typeof formatHours === 'function') ? formatHours(s.hrs) : `${mins}m`;
       const timeSpanStr = `${formatTimeAMPM(s.start)} - ${formatTimeAMPM(s.start + s.hrs)}`;
-
-      // Only display text inside bar if width is sufficient
-      const showLabel = widthPct >= 3.5;
-      const barLabel = showLabel ? (isDayShadow ? `Shadow S${sIdx + 1} (${durationStr})` : `S${sIdx + 1} (${durationStr})`) : '';
 
       const tooltipData = JSON.stringify({
         day: `${day.displayDate} (${day.dayOfWeek})`,
@@ -854,13 +850,12 @@ function renderMultiDaySessionsTimeline(days) {
 
       barsHtml += `
         <div class="timeline-session-bar ${isDayShadow ? 'is-shadow-bar' : ''}"
-             style="left: ${leftPct}%; width: ${widthPct}%; background: ${bgGrad}; ${isDayShadow ? 'opacity: 0.75; border: 1px dashed rgba(255,255,255,0.6);' : ''}"
+             style="left: ${leftPct}%; width: ${widthPct}%; background: ${bgColor};"
              data-tooltip="${tooltipData}"
              onmouseenter="showTimelineTooltip(event, this)"
              onmousemove="moveTimelineTooltip(event)"
              onmouseleave="hideTimelineTooltip()"
              onclick="showTimelineTooltip(event, this)">
-          <span class="timeline-session-label">${barLabel}</span>
         </div>`;
     });
 
